@@ -1,0 +1,263 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['STICKERS', 'PLANNERS', 'EBOOKS', 'TEMPLATES'];
+    }
+
+    function isValidDataSource(src) {
+      return src in ['REAL', 'DEMO'];
+    }
+
+    // 1. DigitalProduct validation helper
+    function isValidDigitalProduct(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             isValidCategory(data.category) &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+             data.outline is string && data.outline.size() <= 3000 &&
+             data.priceInr is number && data.priceInr >= 0 && data.priceInr <= 1000000 &&
+             data.estimatedCostInr is number && data.estimatedCostInr >= 0 && data.estimatedCostInr <= 1000000 &&
+             data.status in ['DRAFT', 'AWAITING_APPROVAL', 'READY_TO_PUBLISH', 'PUBLISHED_EXTERNAL', 'PAUSED'] &&
+             isValidDataSource(data.dataSource) &&
+             data.seoTags is list && data.seoTags.size() <= 10 && (data.seoTags.size() == 0 || data.seoTags[0] is string) &&
+             (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 2. SalesOrder validation helper
+    function isValidSalesOrder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 64 &&
+             data.productId is string && data.productId.size() <= 128 &&
+             data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 140 &&
+             isValidCategory(data.category) &&
+             data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120 &&
+             data.grossAmountInr is number && data.grossAmountInr >= 0 && data.grossAmountInr <= 10000000 &&
+             data.platformFeeInr is number && data.platformFeeInr >= 0 && data.platformFeeInr <= 10000000 &&
+             data.netProfitInr is number && data.netProfitInr >= -10000000 && data.netProfitInr <= 10000000 &&
+             data.status in ['PENDING', 'PAID', 'DELIVERED', 'REFUNDED'] &&
+             isValidDataSource(data.dataSource) &&
+             data.channel in ['GUMROAD', 'SHOPIFY', 'ETSY', 'DIRECT_UPI', 'DEMO_SIM'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 3. ScheduledTask validation helper
+    function isValidScheduledTask(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.moduleType in ['RESEARCH', 'CREATOR', 'STORE', 'MARKETING', 'SUPPORT', 'REPORT'] &&
+             data.cadence in ['DAILY', 'WEEKLY', 'ONCE'] &&
+             data.scheduledTime is string && data.scheduledTime.size() >= 2 && data.scheduledTime.size() <= 40 &&
+             data.enabled is bool &&
+             data.requiresApproval is bool &&
+             data.status in ['SCHEDULED', 'AWAITING_APPROVAL', 'COMPLETED', 'PAUSED'] &&
+             data.lastRunNote is string && data.lastRunNote.size() <= 400 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. ApprovalRequest validation helper
+    function isValidApprovalRequest(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+             data.moduleType in ['RESEARCH', 'CREATOR', 'STORE', 'MARKETING', 'SUPPORT', 'AUTOMATION'] &&
+             data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 1000 &&
+             data.payloadPreview is string && data.payloadPreview.size() <= 4000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 5. ActivityLog validation helper
+    function isValidActivityLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.moduleType in ['RESEARCH', 'CREATOR', 'STORE', 'MARKETING', 'SUPPORT', 'SALES', 'AUTOMATION', 'SETTINGS'] &&
+             data.actionTitle is string && data.actionTitle.size() >= 2 && data.actionTitle.size() <= 160 &&
+             data.detail is string && data.detail.size() <= 1500 &&
+             data.severity in ['INFO', 'SUCCESS', 'WARNING'] &&
+             isValidDataSource(data.dataSource) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // 6. DailyReport validation helper
+    function isValidDailyReport(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.reportDate is string && data.reportDate.size() >= 4 && data.reportDate.size() <= 32 &&
+             data.language in ['HI', 'EN'] &&
+             data.headline is string && data.headline.size() >= 2 && data.headline.size() <= 240 &&
+             data.executiveSummary is string && data.executiveSummary.size() >= 2 && data.executiveSummary.size() <= 4000 &&
+             data.realRevenueInr is number && data.realRevenueInr >= 0 && data.realRevenueInr <= 100000000 &&
+             data.realOrdersCount is int && data.realOrdersCount >= 0 && data.realOrdersCount <= 10000000 &&
+             data.pendingApprovalsCount is int && data.pendingApprovalsCount >= 0 && data.pendingApprovalsCount <= 100000 &&
+             data.actionItems is list && data.actionItems.size() <= 10 && (data.actionItems.size() == 0 || data.actionItems[0] is string) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // 7. IntegrationSettings validation helper
+    function isValidIntegrationSettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.storeProvider in ['NONE', 'GUMROAD', 'SHOPIFY', 'ETSY', 'PAYHIP'] &&
+             data.storePublicUrl is string && data.storePublicUrl.size() <= 300 &&
+             data.paymentProvider in ['NONE', 'RAZORPAY', 'STRIPE', 'LEMON_SQUEEZY'] &&
+             data.currency in ['INR', 'USD'] &&
+             data.backendWebhookUrl is string && data.backendWebhookUrl.size() <= 300 &&
+             data.schedulerTimeIst is string && data.schedulerTimeIst.size() >= 2 && data.schedulerTimeIst.size() <= 32 &&
+             data.requireApprovalBeforePublish is bool &&
+             data.requireApprovalBeforeSupportSend is bool &&
+             data.demoModeEnabled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // Per-user strictly isolated subcollections
+    match /users/{userId} {
+      match /products/{productId} {
+        allow get: if isOwner(userId) && isValidId(productId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(productId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'category', 'description', 'outline', 'priceInr', 'estimatedCostInr', 'status', 'dataSource', 'seoTags', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'category', 'description', 'outline', 'priceInr', 'estimatedCostInr', 'status', 'dataSource', 'seoTags', 'externalUrl', 'createdAt', 'updatedAt']) &&
+                         isValidDigitalProduct(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(productId) &&
+                         isValidDigitalProduct(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().dataSource == existing().dataSource &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'outline', 'priceInr', 'estimatedCostInr', 'status', 'seoTags', 'externalUrl', 'updatedAt'])
+                         );
+        allow delete: if isOwner(userId) && isValidId(productId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(orderId) &&
+                         incoming().keys().hasAll(['userId', 'orderNumber', 'productId', 'productTitle', 'category', 'buyerName', 'grossAmountInr', 'platformFeeInr', 'netProfitInr', 'status', 'dataSource', 'channel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'orderNumber', 'productId', 'productTitle', 'category', 'buyerName', 'grossAmountInr', 'platformFeeInr', 'netProfitInr', 'status', 'dataSource', 'channel', 'createdAt', 'updatedAt']) &&
+                         isValidSalesOrder(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(orderId) &&
+                         isValidSalesOrder(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().dataSource == existing().dataSource &&
+                         existing().status != 'REFUNDED' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+
+      match /scheduled_tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(taskId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'moduleType', 'cadence', 'scheduledTime', 'enabled', 'requiresApproval', 'status', 'lastRunNote', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'moduleType', 'cadence', 'scheduledTime', 'enabled', 'requiresApproval', 'status', 'lastRunNote', 'createdAt', 'updatedAt']) &&
+                         isValidScheduledTask(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(taskId) &&
+                         isValidScheduledTask(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'status', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'cadence', 'scheduledTime', 'enabled', 'requiresApproval', 'status', 'lastRunNote', 'updatedAt'])
+                         );
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /approvals/{approvalId} {
+        allow get: if isOwner(userId) && isValidId(approvalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(approvalId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'moduleType', 'summary', 'payloadPreview', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'moduleType', 'summary', 'payloadPreview', 'status', 'decisionNote', 'createdAt', 'updatedAt']) &&
+                         incoming().status == 'PENDING' &&
+                         isValidApprovalRequest(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(approvalId) &&
+                         isValidApprovalRequest(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status == 'PENDING' &&
+                         incoming().status in ['APPROVED', 'REJECTED'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(approvalId);
+      }
+
+      match /activity_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) &&
+                         incoming().keys().hasAll(['userId', 'moduleType', 'actionTitle', 'detail', 'severity', 'dataSource', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'moduleType', 'actionTitle', 'detail', 'severity', 'dataSource', 'createdAt']) &&
+                         isValidActivityLog(incoming(), userId);
+        // Immutable audit trail: updates prohibited; owner may clear demo logs via delete
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      match /daily_reports/{reportId} {
+        allow get: if isOwner(userId) && isValidId(reportId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(reportId) &&
+                         incoming().keys().hasAll(['userId', 'reportDate', 'language', 'headline', 'executiveSummary', 'realRevenueInr', 'realOrdersCount', 'pendingApprovalsCount', 'actionItems', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'reportDate', 'language', 'headline', 'executiveSummary', 'realRevenueInr', 'realOrdersCount', 'pendingApprovalsCount', 'actionItems', 'createdAt']) &&
+                         isValidDailyReport(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      match /integration_settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId) && settingId == 'config';
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(settingId) && settingId == 'config' &&
+                         incoming().keys().hasAll(['userId', 'storeProvider', 'storePublicUrl', 'paymentProvider', 'currency', 'backendWebhookUrl', 'schedulerTimeIst', 'requireApprovalBeforePublish', 'requireApprovalBeforeSupportSend', 'demoModeEnabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'storeProvider', 'storePublicUrl', 'paymentProvider', 'currency', 'backendWebhookUrl', 'schedulerTimeIst', 'requireApprovalBeforePublish', 'requireApprovalBeforeSupportSend', 'demoModeEnabled', 'createdAt', 'updatedAt']) &&
+                         isValidIntegrationSettings(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(settingId) && settingId == 'config' &&
+                         isValidIntegrationSettings(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'storeProvider', 'storePublicUrl', 'paymentProvider', 'currency',
+                           'backendWebhookUrl', 'schedulerTimeIst',
+                           'requireApprovalBeforePublish', 'requireApprovalBeforeSupportSend',
+                           'demoModeEnabled', 'updatedAt'
+                         ]);
+        allow delete: if false;
+      }
+    }
+  }
+}

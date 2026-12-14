@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer geometric crown silhouette centered inside 66dp safe zone -->
+    <path
+        android:fillColor="#FFA855F7"
+        android:pathData="M30,70 L26,43 L42,53 L54,32 L66,53 L82,43 L78,70 Z" />
+    <!-- Luminous violet crown base bar -->
+    <path
+        android:fillColor="#FFE9D5FF"
+        android:pathData="M31,73 L77,73 L75,78 L33,78 Z" />
+    <!-- Inner AI diamond core highlight -->
+    <path
+        android:fillColor="#FFF5F3FF"
+        android:pathData="M54,44 L60,55 L54,66 L48,55 Z" />
+    <!-- Crown apex neural nodes -->
+    <path
+        android:fillColor="#FFF3E8FF"
+        android:pathData="M54,27 A3.5,3.5 0 1,0 54,34 A3.5,3.5 0 1,0 54,27 Z" />
+    <path
+        android:fillColor="#FFD8B4FE"
+        android:pathData="M26,38 A3,3 0 1,0 26,44 A3,3 0 1,0 26,38 Z" />
+    <path
+        android:fillColor="#FFD8B4FE"
+        android:pathData="M82,38 A3,3 0 1,0 82,44 A3,3 0 1,0 82,38 Z" />
+</vector>

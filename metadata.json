@@ -1,0 +1,6 @@
+{
+  "name": "AI Digital CEO",
+  "description": "Mobile-first autonomous AI Digital Business Manager in Hindi and English with Product Research AI, Digital Product Creator, AI Store Manager, Marketing AI, Customer Support AI, Sales & Profit Dashboard, Task Scheduling, Approval Controls, Activity Logs, and Daily Automation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

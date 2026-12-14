@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "DigitalProduct": {
+      "title": "DigitalProduct",
+      "description": "Original digital product managed in the AI Store Manager (stickers, printable planners, ebooks, social media templates).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "title": { "type": "string", "description": "Product display title" },
+        "category": { "type": "string", "enum": ["STICKERS", "PLANNERS", "EBOOKS", "TEMPLATES"] },
+        "description": { "type": "string", "description": "Product sales copy and value proposition" },
+        "outline": { "type": "string", "description": "Included pages, files, or asset blueprint" },
+        "priceInr": { "type": "number", "description": "Listing price in INR" },
+        "estimatedCostInr": { "type": "number", "description": "Estimated unit/tool cost in INR" },
+        "status": { "type": "string", "enum": ["DRAFT", "AWAITING_APPROVAL", "READY_TO_PUBLISH", "PUBLISHED_EXTERNAL", "PAUSED"] },
+        "dataSource": { "type": "string", "enum": ["REAL", "DEMO"] },
+        "seoTags": { "type": "array", "description": "Up to 10 SEO keywords" },
+        "externalUrl": { "type": "string", "description": "Optional public external store listing URL" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "category", "description", "outline", "priceInr", "estimatedCostInr", "status", "dataSource", "seoTags", "createdAt", "updatedAt"]
+    },
+    "SalesOrder": {
+      "title": "SalesOrder",
+      "description": "Tracked digital product order clearly separating REAL verified sales from DEMO preview entries.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "productId": { "type": "string" },
+        "productTitle": { "type": "string" },
+        "category": { "type": "string", "enum": ["STICKERS", "PLANNERS", "EBOOKS", "TEMPLATES"] },
+        "buyerName": { "type": "string" },
+        "grossAmountInr": { "type": "number" },
+        "platformFeeInr": { "type": "number" },
+        "netProfitInr": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "PAID", "DELIVERED", "REFUNDED"] },
+        "dataSource": { "type": "string", "enum": ["REAL", "DEMO"] },
+        "channel": { "type": "string", "enum": ["GUMROAD", "SHOPIFY", "ETSY", "DIRECT_UPI", "DEMO_SIM"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderNumber", "productId", "productTitle", "category", "buyerName", "grossAmountInr", "platformFeeInr", "netProfitInr", "status", "dataSource", "channel", "createdAt", "updatedAt"]
+    },
+    "ScheduledTask": {
+      "title": "ScheduledTask",
+      "description": "Scheduled business automation task configuration with human approval controls.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "moduleType": { "type": "string", "enum": ["RESEARCH", "CREATOR", "STORE", "MARKETING", "SUPPORT", "REPORT"] },
+        "cadence": { "type": "string", "enum": ["DAILY", "WEEKLY", "ONCE"] },
+        "scheduledTime": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "requiresApproval": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["SCHEDULED", "AWAITING_APPROVAL", "COMPLETED", "PAUSED"] },
+        "lastRunNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "moduleType", "cadence", "scheduledTime", "enabled", "requiresApproval", "status", "lastRunNote", "createdAt", "updatedAt"]
+    },
+    "ApprovalRequest": {
+      "title": "ApprovalRequest",
+      "description": "Human-in-the-loop approval item for AI-generated listings, campaigns, support replies, or automation actions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "moduleType": { "type": "string", "enum": ["RESEARCH", "CREATOR", "STORE", "MARKETING", "SUPPORT", "AUTOMATION"] },
+        "summary": { "type": "string" },
+        "payloadPreview": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "decisionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "moduleType", "summary", "payloadPreview", "status", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable activity audit log entry recording AI outputs, approvals, catalog updates, and order events.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "moduleType": { "type": "string", "enum": ["RESEARCH", "CREATOR", "STORE", "MARKETING", "SUPPORT", "SALES", "AUTOMATION", "SETTINGS"] },
+        "actionTitle": { "type": "string" },
+        "detail": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "SUCCESS", "WARNING"] },
+        "dataSource": { "type": "string", "enum": ["REAL", "DEMO"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "moduleType", "actionTitle", "detail", "severity", "dataSource", "createdAt"]
+    },
+    "DailyReport": {
+      "title": "DailyReport",
+      "description": "Executive daily business briefing generated from real verified metrics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reportDate": { "type": "string" },
+        "language": { "type": "string", "enum": ["HI", "EN"] },
+        "headline": { "type": "string" },
+        "executiveSummary": { "type": "string" },
+        "realRevenueInr": { "type": "number" },
+        "realOrdersCount": { "type": "integer" },
+        "pendingApprovalsCount": { "type": "integer" },
+        "actionItems": { "type": "array", "description": "Up to 10 prioritized actions" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reportDate", "language", "headline", "executiveSummary", "realRevenueInr", "realOrdersCount", "pendingApprovalsCount", "actionItems", "createdAt"]
+    },
+    "IntegrationSettings": {
+      "title": "IntegrationSettings",
+      "description": "Non-secret external integration metadata for store, payment provider, webhook relay, and backend job scheduler.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "storeProvider": { "type": "string", "enum": ["NONE", "GUMROAD", "SHOPIFY", "ETSY", "PAYHIP"] },
+        "storePublicUrl": { "type": "string" },
+        "paymentProvider": { "type": "string", "enum": ["NONE", "RAZORPAY", "STRIPE", "LEMON_SQUEEZY"] },
+        "currency": { "type": "string", "enum": ["INR", "USD"] },
+        "backendWebhookUrl": { "type": "string" },
+        "schedulerTimeIst": { "type": "string" },
+        "requireApprovalBeforePublish": { "type": "boolean" },
+        "requireApprovalBeforeSupportSend": { "type": "boolean" },
+        "demoModeEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "storeProvider", "storePublicUrl", "paymentProvider", "currency", "backendWebhookUrl", "schedulerTimeIst", "requireApprovalBeforePublish", "requireApprovalBeforeSupportSend", "demoModeEnabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/DigitalProduct" },
+      "description": "Per-user digital product catalog"
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/SalesOrder" },
+      "description": "Per-user sales orders with explicit REAL vs DEMO source flag"
+    },
+    "/users/{userId}/scheduled_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ScheduledTask" },
+      "description": "Per-user scheduled automation tasks"
+    },
+    "/users/{userId}/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/ApprovalRequest" },
+      "description": "Per-user human approval queue"
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Per-user immutable audit log"
+    },
+    "/users/{userId}/daily_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DailyReport" },
+      "description": "Per-user executive daily reports"
+    },
+    "/users/{userId}/integration_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/IntegrationSettings" },
+      "description": "Per-user non-secret store, payment, and scheduler integration settings"
+    }
+  }
+}
