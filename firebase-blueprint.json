@@ -2,24 +2,64 @@
   "entities": {
     "DigitalProduct": {
       "title": "DigitalProduct",
-      "description": "Original digital product managed in the AI Store Manager (stickers, printable planners, ebooks, social media templates).",
+      "description": "Original digital product managed in AI Store Manager (stickers, printable planners, ebooks, social media templates).",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Owner Firebase UID" },
-        "title": { "type": "string", "description": "Product display title" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
         "category": { "type": "string", "enum": ["STICKERS", "PLANNERS", "EBOOKS", "TEMPLATES"] },
-        "description": { "type": "string", "description": "Product sales copy and value proposition" },
-        "outline": { "type": "string", "description": "Included pages, files, or asset blueprint" },
-        "priceInr": { "type": "number", "description": "Listing price in INR" },
-        "estimatedCostInr": { "type": "number", "description": "Estimated unit/tool cost in INR" },
+        "description": { "type": "string" },
+        "outline": { "type": "string" },
+        "priceInr": { "type": "number" },
+        "estimatedCostInr": { "type": "number" },
         "status": { "type": "string", "enum": ["DRAFT", "AWAITING_APPROVAL", "READY_TO_PUBLISH", "PUBLISHED_EXTERNAL", "PAUSED"] },
         "dataSource": { "type": "string", "enum": ["REAL", "DEMO"] },
-        "seoTags": { "type": "array", "description": "Up to 10 SEO keywords" },
-        "externalUrl": { "type": "string", "description": "Optional public external store listing URL" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+        "seoTags": { "type": "array" },
+        "externalUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "category", "description", "outline", "priceInr", "estimatedCostInr", "status", "dataSource", "seoTags", "createdAt", "updatedAt"]
+    },
+    "FileAsset": {
+      "title": "FileAsset",
+      "description": "Deliverable file manifest (ZIP/PDF/PNG) with honest storage verification status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productTitle": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "fileSizeKb": { "type": "integer" },
+        "storageProvider": { "type": "string", "enum": ["NONE", "FIREBASE_STORAGE", "CLOUDFLARE_R2", "AWS_S3"] },
+        "storagePath": { "type": "string" },
+        "sha256Checksum": { "type": "string" },
+        "status": { "type": "string", "enum": ["LOCAL_DRAFT_ONLY", "UPLOAD_PENDING_BACKEND", "STORED_VERIFIED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "productTitle", "fileName", "mimeType", "fileSizeKb", "storageProvider", "storagePath", "sha256Checksum", "status", "createdAt", "updatedAt"]
+    },
+    "QualityReview": {
+      "title": "QualityReview",
+      "description": "Pre-publish QA & copyright originality review gate record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productTitle": { "type": "string" },
+        "originalityChecked": { "type": "boolean" },
+        "filesCompleteChecked": { "type": "boolean" },
+        "pricingVerified": { "type": "boolean" },
+        "licenseIncluded": { "type": "boolean" },
+        "qualityScore": { "type": "integer" },
+        "reviewNotes": { "type": "string" },
+        "decision": { "type": "string", "enum": ["PASSED", "NEEDS_REVISION", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "productTitle", "originalityChecked", "filesCompleteChecked", "pricingVerified", "licenseIncluded", "qualityScore", "reviewNotes", "decision", "createdAt", "updatedAt"]
     },
     "SalesOrder": {
       "title": "SalesOrder",
@@ -43,6 +83,25 @@
       },
       "required": ["userId", "orderNumber", "productId", "productTitle", "category", "buyerName", "grossAmountInr", "platformFeeInr", "netProfitInr", "status", "dataSource", "channel", "createdAt", "updatedAt"]
     },
+    "DigitalDelivery": {
+      "title": "DigitalDelivery",
+      "description": "Automated digital download delivery ledger tracking real dispatch status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "productTitle": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "deliveryChannel": { "type": "string" },
+        "assetPath": { "type": "string" },
+        "status": { "type": "string", "enum": ["AWAITING_BACKEND_SETUP", "QUEUED_FOR_DISPATCH", "DELIVERED_VERIFIED", "FAILED"] },
+        "failureReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orderId", "orderNumber", "productTitle", "buyerName", "deliveryChannel", "assetPath", "status", "createdAt", "updatedAt"]
+    },
     "ScheduledTask": {
       "title": "ScheduledTask",
       "description": "Scheduled business automation task configuration with human approval controls.",
@@ -62,9 +121,25 @@
       },
       "required": ["userId", "title", "moduleType", "cadence", "scheduledTime", "enabled", "requiresApproval", "status", "lastRunNote", "createdAt", "updatedAt"]
     },
+    "JobRunRecord": {
+      "title": "JobRunRecord",
+      "description": "Immutable audit record of scheduled or manually triggered backend job checks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string" },
+        "moduleType": { "type": "string" },
+        "triggerSource": { "type": "string" },
+        "status": { "type": "string", "enum": ["SKIPPED_MISSING_BACKEND", "AWAITING_AUTHORIZATION", "COMPLETED", "FAILED"] },
+        "resultSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "taskId", "taskTitle", "moduleType", "triggerSource", "status", "resultSummary", "createdAt"]
+    },
     "ApprovalRequest": {
       "title": "ApprovalRequest",
-      "description": "Human-in-the-loop approval item for AI-generated listings, campaigns, support replies, or automation actions.",
+      "description": "Human-in-the-loop approval item for listings, campaigns, support replies, spend, or automation jobs.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -81,11 +156,11 @@
     },
     "ActivityLog": {
       "title": "ActivityLog",
-      "description": "Immutable activity audit log entry recording AI outputs, approvals, catalog updates, and order events.",
+      "description": "Immutable activity audit log entry.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
-        "moduleType": { "type": "string", "enum": ["RESEARCH", "CREATOR", "STORE", "MARKETING", "SUPPORT", "SALES", "AUTOMATION", "SETTINGS"] },
+        "moduleType": { "type": "string", "enum": ["RESEARCH", "CREATOR", "STORE", "QA", "STORAGE", "MARKETING", "SUPPORT", "SALES", "DELIVERY", "AUTOMATION", "SETTINGS"] },
         "actionTitle": { "type": "string" },
         "detail": { "type": "string" },
         "severity": { "type": "string", "enum": ["INFO", "SUCCESS", "WARNING"] },
@@ -96,7 +171,7 @@
     },
     "DailyReport": {
       "title": "DailyReport",
-      "description": "Executive daily business briefing generated from real verified metrics.",
+      "description": "Executive daily business briefing generated strictly from real verified metrics.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -107,30 +182,41 @@
         "realRevenueInr": { "type": "number" },
         "realOrdersCount": { "type": "integer" },
         "pendingApprovalsCount": { "type": "integer" },
-        "actionItems": { "type": "array", "description": "Up to 10 prioritized actions" },
+        "actionItems": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "reportDate", "language", "headline", "executiveSummary", "realRevenueInr", "realOrdersCount", "pendingApprovalsCount", "actionItems", "createdAt"]
     },
     "IntegrationSettings": {
       "title": "IntegrationSettings",
-      "description": "Non-secret external integration metadata for store, payment provider, webhook relay, and backend job scheduler.",
+      "description": "Non-secret integration metadata, authorization guardrails, and honest live test verification statuses.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "storeProvider": { "type": "string", "enum": ["NONE", "GUMROAD", "SHOPIFY", "ETSY", "PAYHIP"] },
         "storePublicUrl": { "type": "string" },
         "paymentProvider": { "type": "string", "enum": ["NONE", "RAZORPAY", "STRIPE", "LEMON_SQUEEZY"] },
+        "storageProvider": { "type": "string", "enum": ["NONE", "FIREBASE_STORAGE", "CLOUDFLARE_R2", "AWS_S3"] },
+        "storageBucketName": { "type": "string" },
         "currency": { "type": "string", "enum": ["INR", "USD"] },
         "backendWebhookUrl": { "type": "string" },
         "schedulerTimeIst": { "type": "string" },
         "requireApprovalBeforePublish": { "type": "boolean" },
+        "requireQaPassBeforePublish": { "type": "boolean" },
+        "requireApprovalBeforeSpend": { "type": "boolean" },
         "requireApprovalBeforeSupportSend": { "type": "boolean" },
         "demoModeEnabled": { "type": "boolean" },
+        "backendConnectionStatus": { "type": "string", "enum": ["NOT_CONFIGURED", "CONFIGURED_UNTESTED", "VERIFIED", "TEST_FAILED"] },
+        "storeConnectionStatus": { "type": "string", "enum": ["NOT_CONFIGURED", "CONFIGURED_UNTESTED", "VERIFIED", "TEST_FAILED"] },
+        "paymentConnectionStatus": { "type": "string", "enum": ["NOT_CONFIGURED", "CONFIGURED_UNTESTED", "VERIFIED", "TEST_FAILED"] },
+        "storageConnectionStatus": { "type": "string", "enum": ["NOT_CONFIGURED", "CONFIGURED_UNTESTED", "VERIFIED", "TEST_FAILED"] },
+        "schedulerConnectionStatus": { "type": "string", "enum": ["NOT_CONFIGURED", "CONFIGURED_UNTESTED", "VERIFIED", "TEST_FAILED"] },
+        "missingCredentials": { "type": "array" },
+        "lastTestSummary": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "storeProvider", "storePublicUrl", "paymentProvider", "currency", "backendWebhookUrl", "schedulerTimeIst", "requireApprovalBeforePublish", "requireApprovalBeforeSupportSend", "demoModeEnabled", "createdAt", "updatedAt"]
+      "required": ["userId", "storeProvider", "storePublicUrl", "paymentProvider", "storageProvider", "storageBucketName", "currency", "backendWebhookUrl", "schedulerTimeIst", "requireApprovalBeforePublish", "requireQaPassBeforePublish", "requireApprovalBeforeSpend", "requireApprovalBeforeSupportSend", "demoModeEnabled", "backendConnectionStatus", "storeConnectionStatus", "paymentConnectionStatus", "storageConnectionStatus", "schedulerConnectionStatus", "missingCredentials", "lastTestSummary", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -138,13 +224,29 @@
       "schema": { "$ref": "#/entities/DigitalProduct" },
       "description": "Per-user digital product catalog"
     },
+    "/users/{userId}/file_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/FileAsset" },
+      "description": "Per-user product deliverable file manifests"
+    },
+    "/users/{userId}/quality_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/QualityReview" },
+      "description": "Per-user pre-publish QA and originality reviews"
+    },
     "/users/{userId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/SalesOrder" },
       "description": "Per-user sales orders with explicit REAL vs DEMO source flag"
     },
+    "/users/{userId}/digital_deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/DigitalDelivery" },
+      "description": "Per-user automated digital delivery ledger"
+    },
     "/users/{userId}/scheduled_tasks/{taskId}": {
       "schema": { "$ref": "#/entities/ScheduledTask" },
       "description": "Per-user scheduled automation tasks"
+    },
+    "/users/{userId}/job_runs/{runId}": {
+      "schema": { "$ref": "#/entities/JobRunRecord" },
+      "description": "Per-user immutable scheduled job run records"
     },
     "/users/{userId}/approvals/{approvalId}": {
       "schema": { "$ref": "#/entities/ApprovalRequest" },
@@ -160,7 +262,7 @@
     },
     "/users/{userId}/integration_settings/{settingId}": {
       "schema": { "$ref": "#/entities/IntegrationSettings" },
-      "description": "Per-user non-secret store, payment, and scheduler integration settings"
+      "description": "Per-user non-secret integration settings and live connection verification statuses"
     }
   }
 }

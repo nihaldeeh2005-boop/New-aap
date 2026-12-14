@@ -202,9 +202,11 @@ private fun CeoWorkspaceScaffold(
     val researchState by viewModel.researchState.collectAsStateWithLifecycle()
     val creatorState by viewModel.creatorState.collectAsStateWithLifecycle()
     val optimizerState by viewModel.optimizerState.collectAsStateWithLifecycle()
+    val qaAuditState by viewModel.qaAuditState.collectAsStateWithLifecycle()
     val marketingState by viewModel.marketingState.collectAsStateWithLifecycle()
     val supportState by viewModel.supportState.collectAsStateWithLifecycle()
     val reportGenerating by viewModel.reportGenerating.collectAsStateWithLifecycle()
+    val testingConnections by viewModel.testingConnections.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
     var currentDest by rememberSaveable { mutableStateOf(MainDestination.DASHBOARD) }
@@ -376,6 +378,7 @@ private fun CeoWorkspaceScaffold(
                                 snapshot = snapshot,
                                 language = language,
                                 onNavigateToModule = navigateToModule,
+                                onOpenSettings = { currentDest = MainDestination.SETTINGS },
                                 onToggleDemoMode = { viewModel.toggleDemoMode(it) },
                                 onGenerateDailyReport = { viewModel.generateDailyReport(language) },
                                 reportGenerating = reportGenerating
@@ -404,14 +407,24 @@ private fun CeoWorkspaceScaffold(
                                 snapshot = snapshot,
                                 language = language,
                                 optimizerState = optimizerState,
+                                qaAuditState = qaAuditState,
                                 onOptimizeProduct = { viewModel.optimizeProductListing(it, language) },
                                 onApplyOptimization = { prod, opt -> viewModel.applyStoreOptimization(prod, opt) },
                                 onUpdateProductStatus = { prod, st -> viewModel.updateProductStatus(prod, st) },
                                 onDeleteProduct = { viewModel.deleteProduct(it) },
+                                onRunAiQualityAudit = { viewModel.runAiQualityAudit(it, language) },
+                                onSubmitQualityReview = { prod, orig, files, price, lic, score, notes ->
+                                    viewModel.submitQualityReview(prod, orig, files, price, lic, score, notes)
+                                },
+                                onRegisterFileAsset = { pid, ptitle, fname, mime, sizeKb, chk ->
+                                    viewModel.registerFileAsset(pid, ptitle, fname, mime, sizeKb, chk)
+                                },
+                                onDeleteFileAsset = { viewModel.deleteFileAsset(it) },
                                 onRecordRealOrder = { orderNo, title, cat, buyer, gross, fee, st, ch ->
                                     viewModel.recordVerifiedRealOrder(orderNo, title, cat, buyer, gross, fee, st, ch)
                                 },
                                 onUpdateOrderStatus = { ord, st -> viewModel.updateOrderStatus(ord, st) },
+                                onTriggerDigitalDelivery = { viewModel.triggerDigitalDelivery(it) },
                                 onLoadDemoSandbox = { viewModel.loadDemoSandbox() },
                                 onClearDemoSandbox = { viewModel.clearDemoSandbox() }
                             )
@@ -424,6 +437,7 @@ private fun CeoWorkspaceScaffold(
                                 },
                                 onToggleTask = { viewModel.toggleScheduledTask(it) },
                                 onDeleteTask = { viewModel.deleteScheduledTask(it) },
+                                onCheckJobRun = { viewModel.checkAndRecordJobRun(it) },
                                 onResolveApproval = { req, ok, note -> viewModel.resolveApproval(req, ok, note) },
                                 onGenerateDailyReport = { viewModel.generateDailyReport(language) }
                             )
@@ -431,8 +445,10 @@ private fun CeoWorkspaceScaffold(
                                 settings = snapshot.settings,
                                 userEmail = userEmail,
                                 language = language,
+                                testingConnections = testingConnections,
                                 onSelectLanguage = onSelectLanguage,
                                 onSaveSettings = { viewModel.saveIntegrationSettings(it) },
+                                onTestLiveIntegrations = { viewModel.testLiveIntegrations(it) },
                                 onLoadDemoSandbox = { viewModel.loadDemoSandbox() },
                                 onClearDemoSandbox = { viewModel.clearDemoSandbox() },
                                 onSignOut = {

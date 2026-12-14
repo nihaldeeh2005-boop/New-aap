@@ -38,6 +38,10 @@ service cloud.firestore {
       return src in ['REAL', 'DEMO'];
     }
 
+    function isValidConnectionStatus(st) {
+      return st in ['NOT_CONFIGURED', 'CONFIGURED_UNTESTED', 'VERIFIED', 'TEST_FAILED'];
+    }
+
     // 1. DigitalProduct validation helper
     function isValidDigitalProduct(data, userId) {
       return data.userId is string && data.userId == userId &&
@@ -55,7 +59,39 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    // 2. SalesOrder validation helper
+    // 2. FileAsset validation helper
+    function isValidFileAsset(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.productId is string && data.productId.size() <= 128 &&
+             data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 140 &&
+             data.fileName is string && data.fileName.size() >= 2 && data.fileName.size() <= 160 &&
+             data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80 &&
+             data.fileSizeKb is int && data.fileSizeKb >= 0 && data.fileSizeKb <= 5000000 &&
+             data.storageProvider in ['NONE', 'FIREBASE_STORAGE', 'CLOUDFLARE_R2', 'AWS_S3'] &&
+             data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 400 &&
+             data.sha256Checksum is string && data.sha256Checksum.size() >= 1 && data.sha256Checksum.size() <= 128 &&
+             data.status in ['LOCAL_DRAFT_ONLY', 'UPLOAD_PENDING_BACKEND', 'STORED_VERIFIED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 3. QualityReview validation helper
+    function isValidQualityReview(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 140 &&
+             data.originalityChecked is bool &&
+             data.filesCompleteChecked is bool &&
+             data.pricingVerified is bool &&
+             data.licenseIncluded is bool &&
+             data.qualityScore is int && data.qualityScore >= 0 && data.qualityScore <= 100 &&
+             data.reviewNotes is string && data.reviewNotes.size() <= 1500 &&
+             data.decision in ['PASSED', 'NEEDS_REVISION', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. SalesOrder validation helper
     function isValidSalesOrder(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 64 &&
@@ -73,7 +109,22 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    // 3. ScheduledTask validation helper
+    // 5. DigitalDelivery validation helper
+    function isValidDigitalDelivery(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+             data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 64 &&
+             data.productTitle is string && data.productTitle.size() >= 2 && data.productTitle.size() <= 140 &&
+             data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120 &&
+             data.deliveryChannel is string && data.deliveryChannel.size() >= 2 && data.deliveryChannel.size() <= 60 &&
+             data.assetPath is string && data.assetPath.size() >= 1 && data.assetPath.size() <= 400 &&
+             data.status in ['AWAITING_BACKEND_SETUP', 'QUEUED_FOR_DISPATCH', 'DELIVERED_VERIFIED', 'FAILED'] &&
+             (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 6. ScheduledTask validation helper
     function isValidScheduledTask(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
@@ -88,7 +139,19 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    // 4. ApprovalRequest validation helper
+    // 7. JobRunRecord validation helper
+    function isValidJobRunRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.taskId is string && data.taskId.size() >= 1 && data.taskId.size() <= 128 &&
+             data.taskTitle is string && data.taskTitle.size() >= 2 && data.taskTitle.size() <= 140 &&
+             data.moduleType is string && data.moduleType.size() >= 2 && data.moduleType.size() <= 40 &&
+             data.triggerSource is string && data.triggerSource.size() >= 2 && data.triggerSource.size() <= 40 &&
+             data.status in ['SKIPPED_MISSING_BACKEND', 'AWAITING_AUTHORIZATION', 'COMPLETED', 'FAILED'] &&
+             data.resultSummary is string && data.resultSummary.size() <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // 8. ApprovalRequest validation helper
     function isValidApprovalRequest(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
@@ -101,10 +164,10 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    // 5. ActivityLog validation helper
+    // 9. ActivityLog validation helper
     function isValidActivityLog(data, userId) {
       return data.userId is string && data.userId == userId &&
-             data.moduleType in ['RESEARCH', 'CREATOR', 'STORE', 'MARKETING', 'SUPPORT', 'SALES', 'AUTOMATION', 'SETTINGS'] &&
+             data.moduleType in ['RESEARCH', 'CREATOR', 'STORE', 'QA', 'STORAGE', 'MARKETING', 'SUPPORT', 'SALES', 'DELIVERY', 'AUTOMATION', 'SETTINGS'] &&
              data.actionTitle is string && data.actionTitle.size() >= 2 && data.actionTitle.size() <= 160 &&
              data.detail is string && data.detail.size() <= 1500 &&
              data.severity in ['INFO', 'SUCCESS', 'WARNING'] &&
@@ -112,7 +175,7 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
-    // 6. DailyReport validation helper
+    // 10. DailyReport validation helper
     function isValidDailyReport(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.reportDate is string && data.reportDate.size() >= 4 && data.reportDate.size() <= 32 &&
@@ -126,18 +189,29 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
-    // 7. IntegrationSettings validation helper
+    // 11. IntegrationSettings validation helper
     function isValidIntegrationSettings(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.storeProvider in ['NONE', 'GUMROAD', 'SHOPIFY', 'ETSY', 'PAYHIP'] &&
              data.storePublicUrl is string && data.storePublicUrl.size() <= 300 &&
              data.paymentProvider in ['NONE', 'RAZORPAY', 'STRIPE', 'LEMON_SQUEEZY'] &&
+             data.storageProvider in ['NONE', 'FIREBASE_STORAGE', 'CLOUDFLARE_R2', 'AWS_S3'] &&
+             data.storageBucketName is string && data.storageBucketName.size() <= 200 &&
              data.currency in ['INR', 'USD'] &&
              data.backendWebhookUrl is string && data.backendWebhookUrl.size() <= 300 &&
              data.schedulerTimeIst is string && data.schedulerTimeIst.size() >= 2 && data.schedulerTimeIst.size() <= 32 &&
              data.requireApprovalBeforePublish is bool &&
+             data.requireQaPassBeforePublish is bool &&
+             data.requireApprovalBeforeSpend is bool &&
              data.requireApprovalBeforeSupportSend is bool &&
              data.demoModeEnabled is bool &&
+             isValidConnectionStatus(data.backendConnectionStatus) &&
+             isValidConnectionStatus(data.storeConnectionStatus) &&
+             isValidConnectionStatus(data.paymentConnectionStatus) &&
+             isValidConnectionStatus(data.storageConnectionStatus) &&
+             isValidConnectionStatus(data.schedulerConnectionStatus) &&
+             data.missingCredentials is list && data.missingCredentials.size() <= 12 && (data.missingCredentials.size() == 0 || data.missingCredentials[0] is string) &&
+             data.lastTestSummary is string && data.lastTestSummary.size() <= 400 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -163,6 +237,32 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(productId);
       }
 
+      match /file_assets/{assetId} {
+        allow get: if isOwner(userId) && isValidId(assetId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(assetId) &&
+                         incoming().keys().hasAll(['userId', 'productId', 'productTitle', 'fileName', 'mimeType', 'fileSizeKb', 'storageProvider', 'storagePath', 'sha256Checksum', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'productId', 'productTitle', 'fileName', 'mimeType', 'fileSizeKb', 'storageProvider', 'storagePath', 'sha256Checksum', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidFileAsset(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(assetId) &&
+                         isValidFileAsset(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'storagePath', 'sha256Checksum', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(assetId);
+      }
+
+      match /quality_reviews/{reviewId} {
+        allow get: if isOwner(userId) && isValidId(reviewId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(reviewId) &&
+                         incoming().keys().hasAll(['userId', 'productId', 'productTitle', 'originalityChecked', 'filesCompleteChecked', 'pricingVerified', 'licenseIncluded', 'qualityScore', 'reviewNotes', 'decision', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'productId', 'productTitle', 'originalityChecked', 'filesCompleteChecked', 'pricingVerified', 'licenseIncluded', 'qualityScore', 'reviewNotes', 'decision', 'createdAt', 'updatedAt']) &&
+                         isValidQualityReview(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(reviewId);
+      }
+
       match /orders/{orderId} {
         allow get: if isOwner(userId) && isValidId(orderId);
         allow list: if isOwner(userId);
@@ -178,6 +278,22 @@ service cloud.firestore {
                          existing().status != 'REFUNDED' &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+
+      match /digital_deliveries/{deliveryId} {
+        allow get: if isOwner(userId) && isValidId(deliveryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(deliveryId) &&
+                         incoming().keys().hasAll(['userId', 'orderId', 'orderNumber', 'productTitle', 'buyerName', 'deliveryChannel', 'assetPath', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'orderId', 'orderNumber', 'productTitle', 'buyerName', 'deliveryChannel', 'assetPath', 'status', 'failureReason', 'createdAt', 'updatedAt']) &&
+                         isValidDigitalDelivery(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(deliveryId) &&
+                         isValidDigitalDelivery(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'DELIVERED_VERIFIED' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'failureReason', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(deliveryId);
       }
 
       match /scheduled_tasks/{taskId} {
@@ -196,6 +312,17 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'cadence', 'scheduledTime', 'enabled', 'requiresApproval', 'status', 'lastRunNote', 'updatedAt'])
                          );
         allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /job_runs/{runId} {
+        allow get: if isOwner(userId) && isValidId(runId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(runId) &&
+                         incoming().keys().hasAll(['userId', 'taskId', 'taskTitle', 'moduleType', 'triggerSource', 'status', 'resultSummary', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'taskId', 'taskTitle', 'moduleType', 'triggerSource', 'status', 'resultSummary', 'createdAt']) &&
+                         isValidJobRunRecord(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(runId);
       }
 
       match /approvals/{approvalId} {
@@ -223,7 +350,6 @@ service cloud.firestore {
                          incoming().keys().hasAll(['userId', 'moduleType', 'actionTitle', 'detail', 'severity', 'dataSource', 'createdAt']) &&
                          incoming().keys().hasOnly(['userId', 'moduleType', 'actionTitle', 'detail', 'severity', 'dataSource', 'createdAt']) &&
                          isValidActivityLog(incoming(), userId);
-        // Immutable audit trail: updates prohibited; owner may clear demo logs via delete
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(logId);
       }
@@ -243,18 +369,24 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(settingId) && settingId == 'config';
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(settingId) && settingId == 'config' &&
-                         incoming().keys().hasAll(['userId', 'storeProvider', 'storePublicUrl', 'paymentProvider', 'currency', 'backendWebhookUrl', 'schedulerTimeIst', 'requireApprovalBeforePublish', 'requireApprovalBeforeSupportSend', 'demoModeEnabled', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'storeProvider', 'storePublicUrl', 'paymentProvider', 'currency', 'backendWebhookUrl', 'schedulerTimeIst', 'requireApprovalBeforePublish', 'requireApprovalBeforeSupportSend', 'demoModeEnabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasAll(['userId', 'storeProvider', 'storePublicUrl', 'paymentProvider', 'storageProvider', 'storageBucketName', 'currency', 'backendWebhookUrl', 'schedulerTimeIst', 'requireApprovalBeforePublish', 'requireQaPassBeforePublish', 'requireApprovalBeforeSpend', 'requireApprovalBeforeSupportSend', 'demoModeEnabled', 'backendConnectionStatus', 'storeConnectionStatus', 'paymentConnectionStatus', 'storageConnectionStatus', 'schedulerConnectionStatus', 'missingCredentials', 'lastTestSummary', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'storeProvider', 'storePublicUrl', 'paymentProvider', 'storageProvider', 'storageBucketName', 'currency', 'backendWebhookUrl', 'schedulerTimeIst', 'requireApprovalBeforePublish', 'requireQaPassBeforePublish', 'requireApprovalBeforeSpend', 'requireApprovalBeforeSupportSend', 'demoModeEnabled', 'backendConnectionStatus', 'storeConnectionStatus', 'paymentConnectionStatus', 'storageConnectionStatus', 'schedulerConnectionStatus', 'missingCredentials', 'lastTestSummary', 'createdAt', 'updatedAt']) &&
                          isValidIntegrationSettings(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(settingId) && settingId == 'config' &&
                          isValidIntegrationSettings(incoming(), userId) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'storeProvider', 'storePublicUrl', 'paymentProvider', 'currency',
+                           'storeProvider', 'storePublicUrl', 'paymentProvider',
+                           'storageProvider', 'storageBucketName', 'currency',
                            'backendWebhookUrl', 'schedulerTimeIst',
-                           'requireApprovalBeforePublish', 'requireApprovalBeforeSupportSend',
-                           'demoModeEnabled', 'updatedAt'
+                           'requireApprovalBeforePublish', 'requireQaPassBeforePublish',
+                           'requireApprovalBeforeSpend', 'requireApprovalBeforeSupportSend',
+                           'demoModeEnabled',
+                           'backendConnectionStatus', 'storeConnectionStatus',
+                           'paymentConnectionStatus', 'storageConnectionStatus',
+                           'schedulerConnectionStatus', 'missingCredentials',
+                           'lastTestSummary', 'updatedAt'
                          ]);
         allow delete: if false;
       }

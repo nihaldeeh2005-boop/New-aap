@@ -51,6 +51,7 @@ import com.example.data.ApprovalRequest
 import com.example.data.ApprovalStatus
 import com.example.data.DailyReport
 import com.example.data.DataSourceType
+import com.example.data.JobRunStatus
 import com.example.data.ScheduledTask
 import com.example.data.TaskCadence
 import com.example.i18n.AppLanguage
@@ -97,6 +98,7 @@ fun AutomationScreen(
     onCreateTask: (String, String, TaskCadence, String, Boolean) -> Unit,
     onToggleTask: (ScheduledTask) -> Unit,
     onDeleteTask: (ScheduledTask) -> Unit,
+    onCheckJobRun: (ScheduledTask) -> Unit,
     onResolveApproval: (ApprovalRequest, Boolean, String) -> Unit,
     onGenerateDailyReport: () -> Unit
 ) {
@@ -254,8 +256,64 @@ fun AutomationScreen(
                             task = task,
                             language = language,
                             onToggle = { onToggleTask(task) },
-                            onDelete = { onDeleteTask(task) }
+                            onDelete = { onDeleteTask(task) },
+                            onCheckRun = { onCheckJobRun(task) }
                         )
+                    }
+                }
+
+                // Honest Job Runs Audit History
+                item {
+                    SectionHeader(
+                        title = tr(language, "जॉब रन ऑडिट इतिहास", "Job Runs Audit History"),
+                        subtitle = tr(
+                            language,
+                            "कम्प्लीट, मंजूरी के लिए रुके या बिना बैकएंड स्किप हुए जॉब्स का असली रिकॉर्ड",
+                            "Honest log of completed, authorization-paused, or skipped runs"
+                        )
+                    )
+                }
+
+                if (snapshot.jobRuns.isEmpty()) {
+                    item {
+                        InfoNoteBanner(
+                            text = tr(
+                                language,
+                                "अभी तक कोई जॉब रन रिकॉर्ड नहीं है। किसी भी टास्क पर 'जॉब चेक करें' दबाएँ या Cloud Scheduler कनेक्ट करें।",
+                                "No job runs recorded yet. Tap 'Check / Test Job' on any task or configure Cloud Scheduler."
+                            )
+                        )
+                    }
+                } else {
+                    items(snapshot.jobRuns, key = { it.id }) { run ->
+                        val st = JobRunStatus.safeValueOf(run.status)
+                        val (c, bg) = when (st) {
+                            JobRunStatus.COMPLETED -> VerifiedEmerald to VerifiedEmeraldBg
+                            JobRunStatus.AWAITING_AUTHORIZATION -> InfoCyan to InfoCyanBg
+                            JobRunStatus.SKIPPED_MISSING_BACKEND -> DemoAmber to DemoAmberBg
+                            JobRunStatus.FAILED -> AlertRose to AlertRoseBg
+                        }
+                        ObsidianCard(elevated = false, accentBorder = c.copy(alpha = 0.4f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${run.moduleType} • ${run.triggerSource}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                    color = LuminousLavender
+                                )
+                                StatusPill(
+                                    text = if (language == AppLanguage.HINDI) st.hiLabel else st.enLabel,
+                                    textColor = c,
+                                    containerColor = bg
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(run.taskTitle, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Text(run.resultSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
                     }
                 }
             }
@@ -413,7 +471,8 @@ private fun ScheduledTaskCard(
     task: ScheduledTask,
     language: AppLanguage,
     onToggle: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onCheckRun: () -> Unit
 ) {
     val cadence = TaskCadence.safeValueOf(task.cadence)
     ObsidianCard(elevated = task.enabled) {
@@ -453,6 +512,15 @@ private fun ScheduledTaskCard(
         if (task.lastRunNote.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(task.lastRunNote, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onCheckRun,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.testTag("check_job_run_${task.id}")
+        ) {
+            Text(tr(language, "जॉब स्थिति चेक / ट्रिगर करें", "Check / Test Job Readiness"), style = MaterialTheme.typography.labelSmall, color = ElectricOrchid)
         }
     }
 }

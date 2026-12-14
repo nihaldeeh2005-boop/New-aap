@@ -7,6 +7,7 @@ import com.example.data.GeneratedProductBlueprint
 import com.example.data.MarketingCampaignResult
 import com.example.data.ProductCategory
 import com.example.data.ProductResearchIdea
+import com.example.data.QualityAuditResult
 import com.example.data.StoreOptimizationResult
 import com.example.data.SupportReplyResult
 import com.example.i18n.AppLanguage
@@ -139,6 +140,24 @@ class CeoAiService {
                 "headline" to Schema.string(),
                 "executiveSummary" to Schema.string(),
                 "actionItems" to Schema.array(items = Schema.string())
+            )
+        )
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+            }
+        )
+    }
+
+    private val qualityAuditModel by lazy {
+        val schema = Schema.obj(
+            properties = mapOf(
+                "qualityScore" to Schema.integer(description = "Quality score 0 to 100"),
+                "originalityVerdict" to Schema.string(description = "Honest originality and copyright safety assessment"),
+                "missingItems" to Schema.array(items = Schema.string(), description = "Missing files, license, or listing items"),
+                "recommendation" to Schema.string(description = "Actionable next step before publishing")
             )
         )
         Firebase.ai.generativeModel(
@@ -352,6 +371,43 @@ class CeoAiService {
             headline = json.getString("headline").take(220),
             executiveSummary = json.getString("executiveSummary").take(3500),
             actionItems = items
+        )
+    }
+
+    suspend fun runQualityReviewAudit(
+        product: DigitalProduct,
+        language: AppLanguage
+    ): Result<QualityAuditResult> = runAiCall("Quality Review AI") {
+        val prompt = """
+            You are Quality Review AI inside AI Digital CEO.
+            Perform an honest, rigorous pre-publish quality & copyright originality audit for this digital product:
+            Title: ${product.title}
+            Category: ${product.category}
+            Description: ${product.description}
+            Deliverables Outline: ${product.outline}
+            Price (INR): ${product.priceInr}
+            SEO Tags: ${product.seoTags.joinToString(", ")}
+            Return:
+            - qualityScore (integer 0 to 100 — do not inflate scores for incomplete outlines)
+            - originalityVerdict (copyright safety & originality check)
+            - missingItems (up to 6 concrete missing files, mockups, license PDFs, or QA items)
+            - recommendation (next required step before human publish approval)
+            ${languageInstruction(language)}
+        """.trimIndent()
+
+        val text = qualityAuditModel.generateContent(prompt).text
+            ?: throw IllegalStateException("AI returned an empty quality audit response.")
+        val json = JSONObject(text)
+        val missingArr = json.optJSONArray("missingItems")
+        val missingItems = if (missingArr != null) {
+            (0 until missingArr.length()).map { missingArr.getString(it) }.take(6)
+        } else emptyList()
+
+        QualityAuditResult(
+            qualityScore = json.optInt("qualityScore", 65).coerceIn(0, 100),
+            originalityVerdict = json.optString("originalityVerdict", "").take(600),
+            missingItems = missingItems,
+            recommendation = json.optString("recommendation", "").take(600)
         )
     }
 

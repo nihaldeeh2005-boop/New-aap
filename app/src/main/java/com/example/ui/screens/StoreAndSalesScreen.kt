@@ -45,10 +45,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.DataSourceType
+import com.example.data.DeliveryStatus
 import com.example.data.DigitalProduct
+import com.example.data.FileAsset
 import com.example.data.OrderStatus
 import com.example.data.ProductCategory
 import com.example.data.ProductStatus
+import com.example.data.QualityAuditResult
 import com.example.data.SalesChannel
 import com.example.data.SalesOrder
 import com.example.data.StoreOptimizationResult
@@ -87,7 +90,8 @@ import com.example.viewmodel.DashboardSnapshot
 
 enum class CommerceTab(val hiLabel: String, val enLabel: String) {
     STORE("AI स्टोर मैनेजर", "Store Manager"),
-    SALES("सेल्स ट्रैकर", "Sales Tracker"),
+    QA_STORAGE("QA और स्टोरेज", "QA & Storage"),
+    SALES("सेल्स व डिलीवरी", "Sales & Delivery"),
     PROFIT("प्रॉफिट डैशबोर्ड", "Profit Dashboard")
 }
 
@@ -104,12 +108,18 @@ fun StoreAndSalesScreen(
     snapshot: DashboardSnapshot,
     language: AppLanguage,
     optimizerState: AiTaskState<Pair<String, StoreOptimizationResult>>,
+    qaAuditState: AiTaskState<Pair<String, QualityAuditResult>>,
     onOptimizeProduct: (DigitalProduct) -> Unit,
     onApplyOptimization: (DigitalProduct, StoreOptimizationResult) -> Unit,
     onUpdateProductStatus: (DigitalProduct, ProductStatus) -> Unit,
     onDeleteProduct: (DigitalProduct) -> Unit,
+    onRunAiQualityAudit: (DigitalProduct) -> Unit,
+    onSubmitQualityReview: (DigitalProduct, Boolean, Boolean, Boolean, Boolean, Int, String) -> Unit,
+    onRegisterFileAsset: (String, String, String, String, Long, String) -> Unit,
+    onDeleteFileAsset: (FileAsset) -> Unit,
     onRecordRealOrder: (String, String, ProductCategory, String, Double, Double, OrderStatus, SalesChannel) -> Unit,
     onUpdateOrderStatus: (SalesOrder, OrderStatus) -> Unit,
+    onTriggerDigitalDelivery: (SalesOrder) -> Unit,
     onLoadDemoSandbox: () -> Unit,
     onClearDemoSandbox: () -> Unit
 ) {
@@ -253,6 +263,20 @@ fun StoreAndSalesScreen(
                 }
             }
 
+            CommerceTab.QA_STORAGE -> {
+                item {
+                    QaAndStoragePanel(
+                        snapshot = snapshot,
+                        language = language,
+                        qaAuditState = qaAuditState,
+                        onRunAiQualityAudit = onRunAiQualityAudit,
+                        onSubmitQualityReview = onSubmitQualityReview,
+                        onRegisterFileAsset = onRegisterFileAsset,
+                        onDeleteFileAsset = onDeleteFileAsset
+                    )
+                }
+            }
+
             CommerceTab.SALES -> {
                 item {
                     SectionHeader(
@@ -322,8 +346,67 @@ fun StoreAndSalesScreen(
                         OrderItemCard(
                             order = order,
                             language = language,
-                            onUpdateStatus = { newSt -> onUpdateOrderStatus(order, newSt) }
+                            onUpdateStatus = { newSt -> onUpdateOrderStatus(order, newSt) },
+                            onTriggerDelivery = { onTriggerDigitalDelivery(order) }
                         )
+                    }
+                }
+
+                // Automated Digital Delivery Ledger
+                item {
+                    SectionHeader(
+                        title = tr(language, "ऑटोमैटिक डिजिटल डिलीवरी लेजर", "Automated Digital Delivery Ledger"),
+                        subtitle = tr(
+                            language,
+                            "भुगतान के बाद साइन्ड डाउनलोड लिंक डिस्पैच की असली स्थिति",
+                            "Honest fulfillment status for post-payment digital downloads"
+                        )
+                    )
+                }
+
+                if (snapshot.deliveries.isEmpty()) {
+                    item {
+                        InfoNoteBanner(
+                            text = tr(
+                                language,
+                                "अभी तक कोई डिजिटल डिलीवरी रिकॉर्ड नहीं है। किसी रियल पेड ऑर्डर पर 'डिजिटल डिलीवरी' दबाएँ या बैकएंड पेमेंट वेबहुक कनेक्ट करें।",
+                                "No digital deliveries yet. Tap 'Queue Delivery' on a real paid order or connect your backend payment webhook."
+                            )
+                        )
+                    }
+                } else {
+                    items(snapshot.deliveries, key = { it.id }) { del ->
+                        val st = DeliveryStatus.safeValueOf(del.status)
+                        val (c, bg) = when (st) {
+                            DeliveryStatus.DELIVERED_VERIFIED -> VerifiedEmerald to VerifiedEmeraldBg
+                            DeliveryStatus.QUEUED_FOR_DISPATCH -> InfoCyan to InfoCyanBg
+                            DeliveryStatus.AWAITING_BACKEND_SETUP -> DemoAmber to DemoAmberBg
+                            DeliveryStatus.FAILED -> AlertRose to AlertRoseBg
+                        }
+                        ObsidianCard(elevated = false, accentBorder = c.copy(alpha = 0.4f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${del.orderNumber} • ${del.buyerName}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                                    color = LuminousLavender
+                                )
+                                StatusPill(
+                                    text = if (language == AppLanguage.HINDI) st.hiLabel else st.enLabel,
+                                    textColor = c,
+                                    containerColor = bg
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(del.productTitle, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            if (!del.failureReason.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(del.failureReason, style = MaterialTheme.typography.bodySmall, color = c)
+                            }
+                        }
                     }
                 }
             }
@@ -500,7 +583,8 @@ private fun ProductCatalogCard(
 private fun OrderItemCard(
     order: SalesOrder,
     language: AppLanguage,
-    onUpdateStatus: (OrderStatus) -> Unit
+    onUpdateStatus: (OrderStatus) -> Unit,
+    onTriggerDelivery: () -> Unit
 ) {
     val source = DataSourceType.safeValueOf(order.dataSource)
     val status = OrderStatus.safeValueOf(order.status)
@@ -555,7 +639,21 @@ private fun OrderItemCard(
         }
         if (status != OrderStatus.REFUNDED) {
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (source == DataSourceType.REAL && (status == OrderStatus.PAID || status == OrderStatus.DELIVERED)) {
+                    OutlinedButton(
+                        onClick = onTriggerDelivery,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(tr(language, "डिजिटल डिलीवरी", "Queue Delivery"), style = MaterialTheme.typography.labelSmall, color = ElectricOrchid)
+                    }
+                }
                 if (status != OrderStatus.DELIVERED) {
                     OutlinedButton(
                         onClick = { onUpdateStatus(OrderStatus.DELIVERED) },
@@ -604,6 +702,11 @@ private fun ProfitDashboardPanel(
                 MetricValueText(formatInr(real.grossRevenueInr), tr(language, "कुल बिक्री", "Gross Sales"), TextPrimary, Modifier.weight(1f))
                 MetricValueText(formatInr(real.platformFeesInr), tr(language, "गेटवे/स्टोर शुल्क", "Fees"), AlertRose, Modifier.weight(1f))
                 MetricValueText(formatInr(real.netProfitInr), tr(language, "शुद्ध लाभ", "Net Profit"), VerifiedEmerald, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MetricValueText(formatInr(real.verifiedPayoutsInr), tr(language, "वेरिफाइड पेआउट", "Verified Payouts"), VerifiedEmerald, Modifier.weight(1f))
+                MetricValueText(formatInr(real.pendingSettlementInr), tr(language, "सेटलमेंट बाकी", "Pending Settlement"), InfoCyan, Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
             CategoryProfitBarChart(

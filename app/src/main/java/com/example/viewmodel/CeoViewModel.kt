@@ -7,26 +7,38 @@ import com.example.ai.CeoAiService
 import com.example.data.ActivityLog
 import com.example.data.ApprovalRequest
 import com.example.data.ApprovalStatus
+import com.example.data.AssetStorageStatus
 import com.example.data.CeoRepository
+import com.example.data.ConnectionStatus
 import com.example.data.DailyReport
 import com.example.data.DataSourceType
+import com.example.data.DeliveryStatus
+import com.example.data.DigitalDelivery
 import com.example.data.DigitalProduct
+import com.example.data.FileAsset
 import com.example.data.GeneratedProductBlueprint
 import com.example.data.IntegrationSettings
+import com.example.data.JobRunRecord
+import com.example.data.JobRunStatus
 import com.example.data.MarketingCampaignResult
 import com.example.data.OrderStatus
 import com.example.data.PaymentProvider
 import com.example.data.ProductCategory
 import com.example.data.ProductResearchIdea
 import com.example.data.ProductStatus
+import com.example.data.QaDecision
+import com.example.data.QualityAuditResult
+import com.example.data.QualityReview
 import com.example.data.SalesChannel
 import com.example.data.SalesOrder
 import com.example.data.ScheduledTask
+import com.example.data.StorageProvider
 import com.example.data.StoreOptimizationResult
 import com.example.data.StoreProvider
 import com.example.data.SupportReplyResult
 import com.example.data.TaskCadence
 import com.example.i18n.AppLanguage
+import com.example.network.IntegrationVerifier
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -60,6 +72,8 @@ data class FinancialLedgerMetrics(
     val grossRevenueInr: Double = 0.0,
     val platformFeesInr: Double = 0.0,
     val netProfitInr: Double = 0.0,
+    val verifiedPayoutsInr: Double = 0.0,
+    val pendingSettlementInr: Double = 0.0,
     val profitMarginPercent: Double = 0.0,
     val paidOrDeliveredOrders: Int = 0,
     val pendingOrders: Int = 0,
@@ -70,8 +84,12 @@ data class FinancialLedgerMetrics(
 
 data class DashboardSnapshot(
     val products: List<DigitalProduct> = emptyList(),
+    val fileAssets: List<FileAsset> = emptyList(),
+    val qualityReviews: List<QualityReview> = emptyList(),
     val orders: List<SalesOrder> = emptyList(),
+    val deliveries: List<DigitalDelivery> = emptyList(),
     val tasks: List<ScheduledTask> = emptyList(),
+    val jobRuns: List<JobRunRecord> = emptyList(),
     val approvals: List<ApprovalRequest> = emptyList(),
     val logs: List<ActivityLog> = emptyList(),
     val reports: List<DailyReport> = emptyList(),
@@ -80,6 +98,7 @@ data class DashboardSnapshot(
     val demoMetrics: FinancialLedgerMetrics = FinancialLedgerMetrics(),
     val realProductsCount: Int = 0,
     val demoProductsCount: Int = 0,
+    val qaPassedCount: Int = 0,
     val pendingApprovalsCount: Int = 0,
     val activeTasksCount: Int = 0,
     val isLoading: Boolean = true,
@@ -93,57 +112,61 @@ class CeoViewModel(
 ) : ViewModel() {
 
     private val productsStream = repository.observeProducts(currentUserId).toStreamState("products")
+    private val assetsStream = repository.observeFileAssets(currentUserId).toStreamState("file_assets")
+    private val reviewsStream = repository.observeQualityReviews(currentUserId).toStreamState("quality_reviews")
     private val ordersStream = repository.observeOrders(currentUserId).toStreamState("orders")
+    private val deliveriesStream = repository.observeDigitalDeliveries(currentUserId).toStreamState("digital_deliveries")
     private val tasksStream = repository.observeScheduledTasks(currentUserId).toStreamState("tasks")
+    private val jobRunsStream = repository.observeJobRuns(currentUserId).toStreamState("job_runs")
     private val approvalsStream = repository.observeApprovals(currentUserId).toStreamState("approvals")
     private val logsStream = repository.observeActivityLogs(currentUserId).toStreamState("logs")
     private val reportsStream = repository.observeDailyReports(currentUserId).toStreamState("reports")
     private val settingsStream = repository.observeIntegrationSettings(currentUserId).toStreamState("settings")
 
-    private val coreStreams = combine(
-        productsStream,
-        ordersStream,
-        tasksStream,
-        approvalsStream
-    ) { products, orders, tasks, approvals ->
-        Quad(products, orders, tasks, approvals)
+    private val groupA = combine(productsStream, assetsStream, reviewsStream, ordersStream) { a, b, c, d ->
+        Quad(a, b, c, d)
+    }
+    private val groupB = combine(deliveriesStream, tasksStream, jobRunsStream, approvalsStream) { a, b, c, d ->
+        Quad(a, b, c, d)
+    }
+    private val groupC = combine(logsStream, reportsStream, settingsStream) { a, b, c ->
+        Triple(a, b, c)
     }
 
-    private val secondaryStreams = combine(
-        logsStream,
-        reportsStream,
-        settingsStream
-    ) { logs, reports, settings ->
-        Triple(logs, reports, settings)
-    }
+    val dashboardState: StateFlow<DashboardSnapshot> = combine(groupA, groupB, groupC) { a, b, c ->
+        val products = (a.first as? StreamState.Success)?.data.orEmpty()
+        val assets = (a.second as? StreamState.Success)?.data.orEmpty()
+        val reviews = (a.third as? StreamState.Success)?.data.orEmpty()
+        val orders = (a.fourth as? StreamState.Success)?.data.orEmpty()
 
-    val dashboardState: StateFlow<DashboardSnapshot> = combine(
-        coreStreams,
-        secondaryStreams
-    ) { core, secondary ->
-        val products = (core.first as? StreamState.Success)?.data.orEmpty()
-        val orders = (core.second as? StreamState.Success)?.data.orEmpty()
-        val tasks = (core.third as? StreamState.Success)?.data.orEmpty()
-        val approvals = (core.fourth as? StreamState.Success)?.data.orEmpty()
-        val logs = (secondary.first as? StreamState.Success)?.data.orEmpty()
-        val reports = (secondary.second as? StreamState.Success)?.data.orEmpty()
-        val settings = (secondary.third as? StreamState.Success)?.data ?: IntegrationSettings(userId = currentUserId)
+        val deliveries = (b.first as? StreamState.Success)?.data.orEmpty()
+        val tasks = (b.second as? StreamState.Success)?.data.orEmpty()
+        val jobRuns = (b.third as? StreamState.Success)?.data.orEmpty()
+        val approvals = (b.fourth as? StreamState.Success)?.data.orEmpty()
+
+        val logs = (c.first as? StreamState.Success)?.data.orEmpty()
+        val reports = (c.second as? StreamState.Success)?.data.orEmpty()
+        val settings = (c.third as? StreamState.Success)?.data ?: IntegrationSettings(userId = currentUserId)
 
         val anyError = listOf(
-            core.first, core.second, core.third, core.fourth,
-            secondary.first, secondary.second, secondary.third
+            a.first, a.second, a.third, a.fourth,
+            b.first, b.second, b.third, b.fourth,
+            c.first, c.second, c.third
         ).filterIsInstance<StreamState.Error>().firstOrNull()?.message
 
-        val anyLoading = listOf(core.first, core.second, core.third, core.fourth)
-            .all { it is StreamState.Loading }
+        val anyLoading = listOf(a.first, a.fourth, b.second, b.fourth).all { it is StreamState.Loading }
 
         val realOrders = orders.filter { DataSourceType.safeValueOf(it.dataSource) == DataSourceType.REAL }
         val demoOrders = orders.filter { DataSourceType.safeValueOf(it.dataSource) == DataSourceType.DEMO }
 
         DashboardSnapshot(
             products = products,
+            fileAssets = assets,
+            qualityReviews = reviews,
             orders = orders,
+            deliveries = deliveries,
             tasks = tasks,
+            jobRuns = jobRuns,
             approvals = approvals,
             logs = logs,
             reports = reports,
@@ -152,6 +175,7 @@ class CeoViewModel(
             demoMetrics = computeMetrics(demoOrders),
             realProductsCount = products.count { DataSourceType.safeValueOf(it.dataSource) == DataSourceType.REAL },
             demoProductsCount = products.count { DataSourceType.safeValueOf(it.dataSource) == DataSourceType.DEMO },
+            qaPassedCount = reviews.count { QaDecision.safeValueOf(it.decision) == QaDecision.PASSED },
             pendingApprovalsCount = approvals.count { ApprovalStatus.safeValueOf(it.status) == ApprovalStatus.PENDING },
             activeTasksCount = tasks.count { it.enabled },
             isLoading = anyLoading,
@@ -163,7 +187,7 @@ class CeoViewModel(
         initialValue = DashboardSnapshot()
     )
 
-    // AI Feature States
+    // AI & Verification States
     private val _researchState = MutableStateFlow<AiTaskState<List<ProductResearchIdea>>>(AiTaskState.Idle)
     val researchState: StateFlow<AiTaskState<List<ProductResearchIdea>>> = _researchState.asStateFlow()
 
@@ -173,6 +197,9 @@ class CeoViewModel(
     private val _optimizerState = MutableStateFlow<AiTaskState<Pair<String, StoreOptimizationResult>>>(AiTaskState.Idle)
     val optimizerState: StateFlow<AiTaskState<Pair<String, StoreOptimizationResult>>> = _optimizerState.asStateFlow()
 
+    private val _qaAuditState = MutableStateFlow<AiTaskState<Pair<String, QualityAuditResult>>>(AiTaskState.Idle)
+    val qaAuditState: StateFlow<AiTaskState<Pair<String, QualityAuditResult>>> = _qaAuditState.asStateFlow()
+
     private val _marketingState = MutableStateFlow<AiTaskState<MarketingCampaignResult>>(AiTaskState.Idle)
     val marketingState: StateFlow<AiTaskState<MarketingCampaignResult>> = _marketingState.asStateFlow()
 
@@ -181,6 +208,9 @@ class CeoViewModel(
 
     private val _reportGenerating = MutableStateFlow(false)
     val reportGenerating: StateFlow<Boolean> = _reportGenerating.asStateFlow()
+
+    private val _testingConnections = MutableStateFlow(false)
+    val testingConnections: StateFlow<Boolean> = _testingConnections.asStateFlow()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -208,10 +238,10 @@ class CeoViewModel(
 
     private fun computeMetrics(orders: List<SalesOrder>): FinancialLedgerMetrics {
         if (orders.isEmpty()) return FinancialLedgerMetrics()
-        val activeSales = orders.filter {
-            val st = OrderStatus.safeValueOf(it.status)
-            st == OrderStatus.PAID || st == OrderStatus.DELIVERED
-        }
+        val delivered = orders.filter { OrderStatus.safeValueOf(it.status) == OrderStatus.DELIVERED }
+        val paid = orders.filter { OrderStatus.safeValueOf(it.status) == OrderStatus.PAID }
+        val activeSales = delivered + paid
+        val pending = orders.filter { OrderStatus.safeValueOf(it.status) == OrderStatus.PENDING }
         val gross = activeSales.sumOf { it.grossAmountInr }
         val fees = activeSales.sumOf { it.platformFeeInr }
         val net = activeSales.sumOf { it.netProfitInr }
@@ -224,9 +254,11 @@ class CeoViewModel(
             grossRevenueInr = gross,
             platformFeesInr = fees,
             netProfitInr = net,
+            verifiedPayoutsInr = delivered.sumOf { it.netProfitInr },
+            pendingSettlementInr = paid.sumOf { it.netProfitInr } + pending.sumOf { it.netProfitInr },
             profitMarginPercent = margin,
             paidOrDeliveredOrders = activeSales.size,
-            pendingOrders = orders.count { OrderStatus.safeValueOf(it.status) == OrderStatus.PENDING },
+            pendingOrders = pending.size,
             refundedOrders = orders.count { OrderStatus.safeValueOf(it.status) == OrderStatus.REFUNDED },
             totalOrders = orders.size,
             categoryNetProfit = categoryMap
@@ -256,19 +288,18 @@ class CeoViewModel(
 
     fun saveResearchIdeaAsDraft(idea: ProductResearchIdea) {
         viewModelScope.launch {
-            val res = repository.createProduct(
+            repository.createProduct(
                 userId = currentUserId,
                 title = idea.title,
                 category = idea.category,
                 description = "${idea.whyItSells}\nTarget Audience: ${idea.targetAudience}",
-                outline = "Drafted from Product Research AI (Demand Score: ${idea.demandScore}/100). Next step: finalize files in Digital Product Creator.",
+                outline = "Drafted from Product Research AI (Demand Score: ${idea.demandScore}/100). Next step: finalize files in Digital Product Creator & complete QA review.",
                 priceInr = idea.suggestedPriceInr,
                 estimatedCostInr = (idea.suggestedPriceInr * 0.12).coerceAtLeast(15.0),
                 status = ProductStatus.DRAFT,
                 dataSource = DataSourceType.REAL,
                 seoTags = idea.seoKeywords
-            )
-            res.onSuccess {
+            ).onSuccess {
                 repository.logActivity(
                     userId = currentUserId,
                     moduleType = "RESEARCH",
@@ -301,7 +332,7 @@ class CeoViewModel(
                     userId = currentUserId,
                     moduleType = "CREATOR",
                     actionTitle = "Digital Product Blueprint Created",
-                    detail = "AI drafted '${blueprint.title}' (${category.enLabel}). Awaiting save & human approval.",
+                    detail = "AI drafted '${blueprint.title}' (${category.enLabel}). Awaiting QA & approval.",
                     severity = "SUCCESS"
                 )
             }.onFailure { err ->
@@ -313,8 +344,8 @@ class CeoViewModel(
     fun saveBlueprintWithApproval(blueprint: GeneratedProductBlueprint) {
         viewModelScope.launch {
             val requireApproval = dashboardState.value.settings.requireApprovalBeforePublish
-            val initialStatus = if (requireApproval) ProductStatus.AWAITING_APPROVAL else ProductStatus.READY_TO_PUBLISH
-            val created = repository.createProduct(
+            val initialStatus = if (requireApproval) ProductStatus.AWAITING_APPROVAL else ProductStatus.DRAFT
+            repository.createProduct(
                 userId = currentUserId,
                 title = blueprint.title,
                 category = blueprint.category,
@@ -325,14 +356,13 @@ class CeoViewModel(
                 status = initialStatus,
                 dataSource = DataSourceType.REAL,
                 seoTags = blueprint.seoTags
-            )
-            created.onSuccess {
+            ).onSuccess {
                 if (requireApproval) {
                     repository.createApprovalRequest(
                         userId = currentUserId,
                         title = "Approve Product: ${blueprint.title}",
                         moduleType = "CREATOR",
-                        summary = "Review AI-generated digital product outline, INR ${blueprint.suggestedPriceInr.toInt()} price, and prepare files before external store upload.",
+                        summary = "Review AI-generated digital product outline, INR ${blueprint.suggestedPriceInr.toInt()} price, attach files, and complete QA before external store publish.",
                         payloadPreview = "${blueprint.description}\n\nOutline:\n${blueprint.outline}"
                     )
                 }
@@ -340,7 +370,7 @@ class CeoViewModel(
                     userId = currentUserId,
                     moduleType = "CREATOR",
                     actionTitle = "Saved Product Blueprint",
-                    detail = "'${blueprint.title}' saved as ${initialStatus.enLabel}. External store upload requires manual export or connected backend.",
+                    detail = "'${blueprint.title}' saved as ${initialStatus.enLabel}. Not published externally.",
                     severity = "SUCCESS"
                 )
                 _statusBanner.value = "Blueprint saved (${initialStatus.enLabel})"
@@ -350,19 +380,18 @@ class CeoViewModel(
         }
     }
 
-    // --- 3. AI STORE MANAGER ---
+    // --- 3. AI STORE MANAGER, QUALITY REVIEW & FILE STORAGE ---
 
     fun optimizeProductListing(product: DigitalProduct, language: AppLanguage) {
         viewModelScope.launch {
             _optimizerState.value = AiTaskState.Loading
-            val res = aiService.optimizeStoreListing(product, language)
-            res.onSuccess { opt ->
+            aiService.optimizeStoreListing(product, language).onSuccess { opt ->
                 _optimizerState.value = AiTaskState.Success(product.id to opt)
                 repository.logActivity(
                     userId = currentUserId,
                     moduleType = "STORE",
                     actionTitle = "Store Listing SEO Optimized",
-                    detail = "AI generated SEO optimization for '${product.title}'. Review before applying.",
+                    detail = "AI generated SEO optimization for '${product.title}'.",
                     severity = "INFO"
                 )
             }.onFailure { err ->
@@ -373,15 +402,14 @@ class CeoViewModel(
 
     fun applyStoreOptimization(product: DigitalProduct, optimization: StoreOptimizationResult) {
         viewModelScope.launch {
-            val res = repository.applyProductOptimization(
+            repository.applyProductOptimization(
                 userId = currentUserId,
                 productId = product.id,
                 optimizedTitle = optimization.optimizedTitle,
                 optimizedDescription = optimization.optimizedDescription,
                 suggestedPriceInr = optimization.suggestedPriceInr,
                 seoTags = optimization.seoTags
-            )
-            res.onSuccess {
+            ).onSuccess {
                 _optimizerState.value = AiTaskState.Idle
                 repository.logActivity(
                     userId = currentUserId,
@@ -399,8 +427,34 @@ class CeoViewModel(
 
     fun updateProductStatus(product: DigitalProduct, newStatus: ProductStatus) {
         viewModelScope.launch {
-            val res = repository.updateProductStatus(currentUserId, product.id, newStatus)
-            res.onSuccess {
+            val snap = dashboardState.value
+            // Authorization & QA guardrails before Ready/Published
+            if (newStatus == ProductStatus.READY_TO_PUBLISH || newStatus == ProductStatus.PUBLISHED_EXTERNAL) {
+                if (snap.settings.requireQaPassBeforePublish) {
+                    val hasQaPass = snap.qualityReviews.any {
+                        it.productId == product.id && QaDecision.safeValueOf(it.decision) == QaDecision.PASSED
+                    }
+                    if (!hasQaPass) {
+                        _statusBanner.value = "Blocked: Quality Review (QA PASS) required before publish."
+                        repository.logActivity(
+                            userId = currentUserId,
+                            moduleType = "QA",
+                            actionTitle = "Publish Blocked — QA Required",
+                            detail = "'${product.title}' requires a passed Quality Review before moving to ${newStatus.enLabel}.",
+                            severity = "WARNING"
+                        )
+                        return@launch
+                    }
+                }
+                if (newStatus == ProductStatus.PUBLISHED_EXTERNAL &&
+                    ConnectionStatus.safeValueOf(snap.settings.storeConnectionStatus) != ConnectionStatus.VERIFIED
+                ) {
+                    _statusBanner.value = "Blocked: Store integration not verified. Test connection in Settings first."
+                    return@launch
+                }
+            }
+
+            repository.updateProductStatus(currentUserId, product.id, newStatus).onSuccess {
                 if (newStatus == ProductStatus.AWAITING_APPROVAL) {
                     repository.createApprovalRequest(
                         userId = currentUserId,
@@ -435,9 +489,114 @@ class CeoViewModel(
                     severity = "WARNING",
                     dataSource = DataSourceType.safeValueOf(product.dataSource)
                 )
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to delete product"
             }
+        }
+    }
+
+    fun runAiQualityAudit(product: DigitalProduct, language: AppLanguage) {
+        viewModelScope.launch {
+            _qaAuditState.value = AiTaskState.Loading
+            aiService.runQualityReviewAudit(product, language).onSuccess { audit ->
+                _qaAuditState.value = AiTaskState.Success(product.id to audit)
+                repository.logActivity(
+                    userId = currentUserId,
+                    moduleType = "QA",
+                    actionTitle = "AI Quality Audit Completed",
+                    detail = "'${product.title}' scored ${audit.qualityScore}/100.",
+                    severity = "INFO"
+                )
+            }.onFailure { err ->
+                _qaAuditState.value = AiTaskState.Error(err.localizedMessage ?: "QA audit failed.")
+            }
+        }
+    }
+
+    fun submitQualityReview(
+        product: DigitalProduct,
+        originalityChecked: Boolean,
+        filesCompleteChecked: Boolean,
+        pricingVerified: Boolean,
+        licenseIncluded: Boolean,
+        qualityScore: Int,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            val allPassed = originalityChecked && filesCompleteChecked && pricingVerified && licenseIncluded && qualityScore >= 70
+            val decision = if (allPassed) QaDecision.PASSED else QaDecision.NEEDS_REVISION
+            repository.saveQualityReview(
+                userId = currentUserId,
+                productId = product.id,
+                productTitle = product.title,
+                originalityChecked = originalityChecked,
+                filesCompleteChecked = filesCompleteChecked,
+                pricingVerified = pricingVerified,
+                licenseIncluded = licenseIncluded,
+                qualityScore = qualityScore.toLong(),
+                reviewNotes = notes.ifBlank { if (allPassed) "All originality & file QA checks verified." else "Revision required before publish." },
+                decision = decision
+            ).onSuccess {
+                repository.logActivity(
+                    userId = currentUserId,
+                    moduleType = "QA",
+                    actionTitle = "Quality Review Recorded (${decision.enLabel})",
+                    detail = "'${product.title}' QA Score: $qualityScore/100.",
+                    severity = if (allPassed) "SUCCESS" else "WARNING"
+                )
+                _statusBanner.value = "QA Review saved: ${decision.enLabel}"
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to save QA review"
+            }
+        }
+    }
+
+    fun registerFileAsset(
+        productId: String,
+        productTitle: String,
+        fileName: String,
+        mimeType: String,
+        fileSizeKb: Long,
+        checksum: String
+    ) {
+        viewModelScope.launch {
+            val settings = dashboardState.value.settings
+            val provider = StorageProvider.safeValueOf(settings.storageProvider)
+            val storageVerified = ConnectionStatus.safeValueOf(settings.storageConnectionStatus) == ConnectionStatus.VERIFIED
+            val status = when {
+                provider == StorageProvider.NONE -> AssetStorageStatus.LOCAL_DRAFT_ONLY
+                storageVerified -> AssetStorageStatus.UPLOAD_PENDING_BACKEND
+                else -> AssetStorageStatus.LOCAL_DRAFT_ONLY
+            }
+            val bucketPrefix = settings.storageBucketName.ifBlank { "unconfigured-bucket" }
+            val path = "$bucketPrefix/users/$currentUserId/$fileName"
+            repository.registerFileAsset(
+                userId = currentUserId,
+                productId = productId,
+                productTitle = productTitle,
+                fileName = fileName,
+                mimeType = mimeType,
+                fileSizeKb = fileSizeKb,
+                storageProvider = provider,
+                storagePath = path,
+                sha256Checksum = checksum.ifBlank { "pending-server-hash" },
+                status = status
+            ).onSuccess {
+                repository.logActivity(
+                    userId = currentUserId,
+                    moduleType = "STORAGE",
+                    actionTitle = "File Asset Manifest Registered",
+                    detail = "'$fileName' (${fileSizeKb}KB) recorded as ${status.enLabel}. Actual binary upload requires verified storage backend.",
+                    severity = "INFO"
+                )
+                _statusBanner.value = "Asset manifest saved (${status.enLabel})"
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to register asset"
+            }
+        }
+    }
+
+    fun deleteFileAsset(asset: FileAsset) {
+        viewModelScope.launch {
+            repository.deleteFileAsset(currentUserId, asset.id)
         }
     }
 
@@ -457,8 +616,7 @@ class CeoViewModel(
         }
         viewModelScope.launch {
             _marketingState.value = AiTaskState.Loading
-            val res = aiService.generateMarketingCampaign(productTitle, category, offerNote, language)
-            res.onSuccess { campaign ->
+            aiService.generateMarketingCampaign(productTitle, category, offerNote, language).onSuccess { campaign ->
                 _marketingState.value = AiTaskState.Success(campaign)
                 repository.logActivity(
                     userId = currentUserId,
@@ -480,19 +638,10 @@ class CeoViewModel(
                 userId = currentUserId,
                 title = "Approve Campaign: ${campaign.campaignHeadline.take(80)}",
                 moduleType = "MARKETING",
-                summary = "Human approval required before publishing social campaign copy.",
+                summary = "Human approval required before publishing social campaign copy or spending any ad budget.",
                 payloadPreview = preview
             ).onSuccess {
-                repository.logActivity(
-                    userId = currentUserId,
-                    moduleType = "MARKETING",
-                    actionTitle = "Campaign Queued for Approval",
-                    detail = "Submitted '${campaign.campaignHeadline.take(60)}' to Approval Controls.",
-                    severity = "INFO"
-                )
                 _statusBanner.value = "Queued for approval"
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to queue campaign"
             }
         }
     }
@@ -512,14 +661,13 @@ class CeoViewModel(
         }
         viewModelScope.launch {
             _supportState.value = AiTaskState.Loading
-            val res = aiService.draftCustomerSupportReply(customerMessage, productContext, language)
-            res.onSuccess { reply ->
+            aiService.draftCustomerSupportReply(customerMessage, productContext, language).onSuccess { reply ->
                 _supportState.value = AiTaskState.Success(reply)
                 repository.logActivity(
                     userId = currentUserId,
                     moduleType = "SUPPORT",
                     actionTitle = "Support Reply Drafted",
-                    detail = "Intent: ${reply.detectedIntent}. Human review required before sending.",
+                    detail = "Intent: ${reply.detectedIntent}. Approval required before sending.",
                     severity = if (reply.needsHumanRefundReview) "WARNING" else "INFO"
                 )
             }.onFailure { err ->
@@ -535,20 +683,18 @@ class CeoViewModel(
                 title = "Approve Support Reply: ${reply.detectedIntent.take(60)}",
                 moduleType = "SUPPORT",
                 summary = if (reply.needsHumanRefundReview) {
-                    "FLAGGED: Potential refund/billing request — verify payment record before replying."
+                    "FLAGGED: Refund/billing inquiry — human payment verification mandatory."
                 } else {
                     "Review drafted customer support reply before sending."
                 },
                 payloadPreview = "${reply.suggestedReply}\n\nPolicy Note: ${reply.policyNote}"
             ).onSuccess {
                 _statusBanner.value = "Support reply queued for approval"
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to queue support reply"
             }
         }
     }
 
-    // --- 6. SALES TRACKER (VERIFIED REAL ORDERS) ---
+    // --- 6. SALES TRACKER & AUTOMATED DIGITAL DELIVERY ---
 
     fun recordVerifiedRealOrder(
         orderNumber: String,
@@ -561,7 +707,7 @@ class CeoViewModel(
         channel: SalesChannel
     ) {
         viewModelScope.launch {
-            val res = repository.recordOrder(
+            repository.recordOrder(
                 userId = currentUserId,
                 orderNumber = orderNumber,
                 productId = "manual_verified",
@@ -573,8 +719,7 @@ class CeoViewModel(
                 status = status,
                 dataSource = DataSourceType.REAL,
                 channel = channel
-            )
-            res.onSuccess {
+            ).onSuccess {
                 repository.logActivity(
                     userId = currentUserId,
                     moduleType = "SALES",
@@ -601,13 +746,61 @@ class CeoViewModel(
                     severity = "INFO",
                     dataSource = DataSourceType.safeValueOf(order.dataSource)
                 )
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Could not update order status"
             }
         }
     }
 
-    // --- 7. DAILY AUTOMATION, TASKS, APPROVALS & REPORTS ---
+    fun triggerDigitalDelivery(order: SalesOrder) {
+        viewModelScope.launch {
+            val snap = dashboardState.value
+            val backendVerified = ConnectionStatus.safeValueOf(snap.settings.backendConnectionStatus) == ConnectionStatus.VERIFIED
+            val storageVerified = ConnectionStatus.safeValueOf(snap.settings.storageConnectionStatus) == ConnectionStatus.VERIFIED
+            val matchingAsset = snap.fileAssets.firstOrNull {
+                it.productTitle.equals(order.productTitle, ignoreCase = true) || it.productId == order.productId
+            }
+
+            val (channel, status, reason) = when {
+                !backendVerified || !storageVerified -> Triple(
+                    "UNCONFIGURED",
+                    DeliveryStatus.AWAITING_BACKEND_SETUP,
+                    "Automated download delivery requires verified Backend Server & File Storage credentials. Delivery was NOT faked."
+                )
+                matchingAsset == null -> Triple(
+                    "BACKEND_SIGNED_LINK",
+                    DeliveryStatus.FAILED,
+                    "No file asset manifest attached to '${order.productTitle}'. Register asset in QA & Storage first."
+                )
+                else -> Triple(
+                    "BACKEND_SIGNED_LINK",
+                    DeliveryStatus.QUEUED_FOR_DISPATCH,
+                    null
+                )
+            }
+
+            repository.createDigitalDelivery(
+                userId = currentUserId,
+                orderId = order.id,
+                orderNumber = order.orderNumber,
+                productTitle = order.productTitle,
+                buyerName = order.buyerName,
+                deliveryChannel = channel,
+                assetPath = matchingAsset?.storagePath ?: "unassigned",
+                status = status,
+                failureReason = reason
+            ).onSuccess {
+                repository.logActivity(
+                    userId = currentUserId,
+                    moduleType = "DELIVERY",
+                    actionTitle = "Digital Delivery: ${status.enLabel}",
+                    detail = reason ?: "Queued signed download link dispatch for order ${order.orderNumber}.",
+                    severity = if (status == DeliveryStatus.QUEUED_FOR_DISPATCH) "SUCCESS" else "WARNING"
+                )
+                _statusBanner.value = reason ?: "Delivery queued for ${order.orderNumber}"
+            }
+        }
+    }
+
+    // --- 7. DAILY AUTOMATION, TASKS, JOB RUNS, APPROVALS & REPORTS ---
 
     fun createScheduledTask(
         title: String,
@@ -617,11 +810,11 @@ class CeoViewModel(
         requiresApproval: Boolean
     ) {
         viewModelScope.launch {
-            val webhookConfigured = dashboardState.value.settings.backendWebhookUrl.isNotBlank()
-            val runNote = if (webhookConfigured) {
-                "Configured for backend webhook scheduler ($scheduledTime)."
+            val verified = ConnectionStatus.safeValueOf(dashboardState.value.settings.schedulerConnectionStatus) == ConnectionStatus.VERIFIED
+            val runNote = if (verified) {
+                "Verified Cloud Scheduler webhook ready ($scheduledTime)."
             } else {
-                "Saved in Firestore — connect a backend cron webhook in Integrations for unattended execution."
+                "Saved in Firestore — backend scheduler not yet verified. Jobs will not fake completion."
             }
             repository.createScheduledTask(
                 userId = currentUserId,
@@ -640,29 +833,54 @@ class CeoViewModel(
                     severity = "INFO"
                 )
                 _statusBanner.value = "Scheduled task saved"
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to create task"
             }
         }
     }
 
     fun toggleScheduledTask(task: ScheduledTask) {
         viewModelScope.launch {
-            repository.toggleScheduledTask(currentUserId, task.id, !task.enabled).onSuccess {
-                repository.logActivity(
-                    userId = currentUserId,
-                    moduleType = "AUTOMATION",
-                    actionTitle = if (!task.enabled) "Task Resumed" else "Task Paused",
-                    detail = "'${task.title}' set to ${if (!task.enabled) "SCHEDULED" else "PAUSED"}.",
-                    severity = "INFO"
-                )
-            }
+            repository.toggleScheduledTask(currentUserId, task.id, !task.enabled)
         }
     }
 
     fun deleteScheduledTask(task: ScheduledTask) {
         viewModelScope.launch {
             repository.deleteScheduledTask(currentUserId, task.id)
+        }
+    }
+
+    fun checkAndRecordJobRun(task: ScheduledTask) {
+        viewModelScope.launch {
+            val snap = dashboardState.value
+            val schedulerVerified = ConnectionStatus.safeValueOf(snap.settings.schedulerConnectionStatus) == ConnectionStatus.VERIFIED
+            val (status, summary) = when {
+                !schedulerVerified -> JobRunStatus.SKIPPED_MISSING_BACKEND to
+                    "Skipped honestly: Backend Scheduler is not verified yet. Configure & test Backend URL + SCHEDULER_AUTH_SECRET first."
+                task.requiresApproval -> JobRunStatus.AWAITING_AUTHORIZATION to
+                    "Paused at Authorization Gate: Human approval requested before executing '${task.title}'."
+                else -> JobRunStatus.AWAITING_AUTHORIZATION to
+                    "Ready for Cloud Scheduler trigger via POST /api/v1/scheduler/daily-run."
+            }
+            if (status == JobRunStatus.AWAITING_AUTHORIZATION && task.requiresApproval) {
+                repository.createApprovalRequest(
+                    userId = currentUserId,
+                    title = "Authorize Job: ${task.title}",
+                    moduleType = "AUTOMATION",
+                    summary = "Approve scheduled execution for ${task.moduleType} (${task.cadence} @ ${task.scheduledTime}).",
+                    payloadPreview = summary
+                )
+            }
+            repository.recordJobRun(
+                userId = currentUserId,
+                taskId = task.id,
+                taskTitle = task.title,
+                moduleType = task.moduleType,
+                triggerSource = "MANUAL_APP",
+                status = status,
+                resultSummary = summary
+            ).onSuccess {
+                _statusBanner.value = status.enLabel
+            }
         }
     }
 
@@ -678,8 +896,6 @@ class CeoViewModel(
                     severity = if (approved) "SUCCESS" else "WARNING"
                 )
                 _statusBanner.value = if (approved) "Approved" else "Rejected"
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Could not resolve approval"
             }
         }
     }
@@ -688,20 +904,19 @@ class CeoViewModel(
         viewModelScope.launch {
             _reportGenerating.value = true
             val snap = dashboardState.value
-            val storeConnected = StoreProvider.safeValueOf(snap.settings.storeProvider) != StoreProvider.NONE
-            val paymentConnected = PaymentProvider.safeValueOf(snap.settings.paymentProvider) != PaymentProvider.NONE
-            val res = aiService.generateDailyExecutiveReport(
+            val storeVerified = ConnectionStatus.safeValueOf(snap.settings.storeConnectionStatus) == ConnectionStatus.VERIFIED
+            val paymentVerified = ConnectionStatus.safeValueOf(snap.settings.paymentConnectionStatus) == ConnectionStatus.VERIFIED
+            aiService.generateDailyExecutiveReport(
                 realRevenueInr = snap.realMetrics.grossRevenueInr,
                 realProfitInr = snap.realMetrics.netProfitInr,
                 realOrdersCount = snap.realMetrics.totalOrders,
                 realProductsCount = snap.realProductsCount,
                 pendingApprovalsCount = snap.pendingApprovalsCount,
                 activeTasksCount = snap.activeTasksCount,
-                storeConnected = storeConnected,
-                paymentConnected = paymentConnected,
+                storeConnected = storeVerified,
+                paymentConnected = paymentVerified,
                 language = language
-            )
-            res.onSuccess { briefing ->
+            ).onSuccess { briefing ->
                 repository.saveDailyReport(
                     userId = currentUserId,
                     languageCode = language.code,
@@ -720,8 +935,6 @@ class CeoViewModel(
                         severity = "SUCCESS"
                     )
                     _statusBanner.value = if (language == AppLanguage.HINDI) "दैनिक रिपोर्ट तैयार!" else "Daily report generated!"
-                }.onFailure { err ->
-                    _statusBanner.value = err.localizedMessage ?: "Failed to save report"
                 }
             }.onFailure { err ->
                 _statusBanner.value = err.localizedMessage ?: "Report generation failed"
@@ -730,22 +943,58 @@ class CeoViewModel(
         }
     }
 
-    // --- 8. INTEGRATION SETTINGS & EXPLICIT DEMO SANDBOX ---
+    // --- 8. INTEGRATION SETTINGS & LIVE CONNECTION VERIFICATION ---
 
     fun saveIntegrationSettings(settings: IntegrationSettings) {
         viewModelScope.launch {
-            repository.saveIntegrationSettings(currentUserId, settings).onSuccess {
+            val missing = IntegrationVerifier.computeStaticMissingCredentials(settings)
+            val normalized = settings.copy(
+                backendConnectionStatus = if (settings.backendWebhookUrl.isBlank()) ConnectionStatus.NOT_CONFIGURED.name else ConnectionStatus.CONFIGURED_UNTESTED.name,
+                storeConnectionStatus = if (settings.storeProvider == StoreProvider.NONE.name) ConnectionStatus.NOT_CONFIGURED.name else ConnectionStatus.CONFIGURED_UNTESTED.name,
+                paymentConnectionStatus = if (settings.paymentProvider == PaymentProvider.NONE.name) ConnectionStatus.NOT_CONFIGURED.name else ConnectionStatus.CONFIGURED_UNTESTED.name,
+                storageConnectionStatus = if (settings.storageProvider == StorageProvider.NONE.name) ConnectionStatus.NOT_CONFIGURED.name else ConnectionStatus.CONFIGURED_UNTESTED.name,
+                schedulerConnectionStatus = if (settings.backendWebhookUrl.isBlank()) ConnectionStatus.NOT_CONFIGURED.name else ConnectionStatus.CONFIGURED_UNTESTED.name,
+                missingCredentials = missing,
+                lastTestSummary = "Saved. Tap 'Test Live Connection' to verify server credentials."
+            )
+            repository.saveIntegrationSettings(currentUserId, normalized).onSuccess {
                 repository.logActivity(
                     userId = currentUserId,
                     moduleType = "SETTINGS",
-                    actionTitle = "Integration Settings Saved",
-                    detail = "Store: ${settings.storeProvider}, Payment: ${settings.paymentProvider}, Scheduler: ${settings.schedulerTimeIst}. Zero secrets stored in client.",
-                    severity = "SUCCESS"
+                    actionTitle = "Integration Settings Saved (Untested)",
+                    detail = "Store: ${normalized.storeProvider}, Payment: ${normalized.paymentProvider}, Storage: ${normalized.storageProvider}. Awaiting live connection test.",
+                    severity = "INFO"
                 )
-                _statusBanner.value = "Integration settings saved"
+                _statusBanner.value = "Settings saved — run Live Connection Test to verify"
             }.onFailure { err ->
                 _statusBanner.value = err.localizedMessage ?: "Failed to save settings"
             }
+        }
+    }
+
+    fun testLiveIntegrations(settings: IntegrationSettings) {
+        viewModelScope.launch {
+            _testingConnections.value = true
+            val outcome = IntegrationVerifier.verifyIntegrations(settings)
+            val updated = settings.copy(
+                backendConnectionStatus = outcome.backendStatus.name,
+                storeConnectionStatus = outcome.storeStatus.name,
+                paymentConnectionStatus = outcome.paymentStatus.name,
+                storageConnectionStatus = outcome.storageStatus.name,
+                schedulerConnectionStatus = outcome.schedulerStatus.name,
+                missingCredentials = outcome.missingCredentials,
+                lastTestSummary = outcome.summary
+            )
+            repository.saveIntegrationSettings(currentUserId, updated)
+            repository.logActivity(
+                userId = currentUserId,
+                moduleType = "SETTINGS",
+                actionTitle = "Live Integration Test: ${outcome.backendStatus.enLabel}",
+                detail = outcome.summary,
+                severity = if (outcome.backendStatus == ConnectionStatus.VERIFIED) "SUCCESS" else "WARNING"
+            )
+            _statusBanner.value = outcome.summary
+            _testingConnections.value = false
         }
     }
 
@@ -765,8 +1014,6 @@ class CeoViewModel(
             repository.saveIntegrationSettings(currentUserId, updated)
             repository.loadDemoSandboxDataset(currentUserId).onSuccess {
                 _statusBanner.value = "Demo Sandbox loaded (clearly badged DEMO)"
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to load demo data"
             }
         }
     }
@@ -777,8 +1024,6 @@ class CeoViewModel(
             repository.saveIntegrationSettings(currentUserId, updated)
             repository.clearDemoSandboxDataset(currentUserId).onSuccess {
                 _statusBanner.value = "Demo data cleared — Live mode only"
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to clear demo data"
             }
         }
     }

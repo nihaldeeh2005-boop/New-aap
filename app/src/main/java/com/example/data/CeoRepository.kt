@@ -43,12 +43,24 @@ class CeoRepository(
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 
-    // --- REALTIME SNAPSHOT FLOWS ---
+    // --- REALTIME SNAPSHOT FLOWS (11 PER-USER COLLECTIONS) ---
 
     fun observeProducts(userId: String): Flow<List<DigitalProduct>> = observeCollection(
         userId = userId,
         subcollection = "products",
         clazz = DigitalProduct::class.java
+    )
+
+    fun observeFileAssets(userId: String): Flow<List<FileAsset>> = observeCollection(
+        userId = userId,
+        subcollection = "file_assets",
+        clazz = FileAsset::class.java
+    )
+
+    fun observeQualityReviews(userId: String): Flow<List<QualityReview>> = observeCollection(
+        userId = userId,
+        subcollection = "quality_reviews",
+        clazz = QualityReview::class.java
     )
 
     fun observeOrders(userId: String): Flow<List<SalesOrder>> = observeCollection(
@@ -57,10 +69,23 @@ class CeoRepository(
         clazz = SalesOrder::class.java
     )
 
+    fun observeDigitalDeliveries(userId: String): Flow<List<DigitalDelivery>> = observeCollection(
+        userId = userId,
+        subcollection = "digital_deliveries",
+        clazz = DigitalDelivery::class.java
+    )
+
     fun observeScheduledTasks(userId: String): Flow<List<ScheduledTask>> = observeCollection(
         userId = userId,
         subcollection = "scheduled_tasks",
         clazz = ScheduledTask::class.java
+    )
+
+    fun observeJobRuns(userId: String): Flow<List<JobRunRecord>> = observeCollection(
+        userId = userId,
+        subcollection = "job_runs",
+        clazz = JobRunRecord::class.java,
+        limitCount = 40L
     )
 
     fun observeApprovals(userId: String): Flow<List<ApprovalRequest>> = observeCollection(
@@ -263,6 +288,108 @@ class CeoRepository(
         }
     }
 
+    // --- FILE STORAGE ASSETS ---
+
+    suspend fun registerFileAsset(
+        userId: String,
+        productId: String,
+        productTitle: String,
+        fileName: String,
+        mimeType: String,
+        fileSizeKb: Long,
+        storageProvider: StorageProvider,
+        storagePath: String,
+        sha256Checksum: String,
+        status: AssetStorageStatus
+    ): Result<String> {
+        var docPath = "users/$userId/file_assets"
+        return try {
+            val uid = requireUserId(userId)
+            val cleanFile = fileName.trim().take(160)
+            require(cleanFile.length >= 2) { "File name must be at least 2 characters." }
+            val docRef = userDoc(uid).collection("file_assets").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "productId" to productId.trim().take(128),
+                "productTitle" to productTitle.trim().ifBlank { cleanFile }.take(140),
+                "fileName" to cleanFile,
+                "mimeType" to mimeType.trim().ifBlank { "application/zip" }.take(80),
+                "fileSizeKb" to fileSizeKb.coerceIn(0L, 5000000L),
+                "storageProvider" to storageProvider.name,
+                "storagePath" to storagePath.trim().take(400),
+                "sha256Checksum" to sha256Checksum.trim().ifBlank { "pending-server-hash" }.take(128),
+                "status" to status.name,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFileAsset(userId: String, assetId: String): Result<Unit> {
+        val docPath = "users/$userId/file_assets/$assetId"
+        return try {
+            val uid = requireUserId(userId)
+            userDoc(uid).collection("file_assets").document(assetId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- QUALITY REVIEWS ---
+
+    suspend fun saveQualityReview(
+        userId: String,
+        productId: String,
+        productTitle: String,
+        originalityChecked: Boolean,
+        filesCompleteChecked: Boolean,
+        pricingVerified: Boolean,
+        licenseIncluded: Boolean,
+        qualityScore: Long,
+        reviewNotes: String,
+        decision: QaDecision
+    ): Result<String> {
+        var docPath = "users/$userId/quality_reviews"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = userDoc(uid).collection("quality_reviews").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "productId" to productId.trim().take(128),
+                "productTitle" to productTitle.trim().take(140),
+                "originalityChecked" to originalityChecked,
+                "filesCompleteChecked" to filesCompleteChecked,
+                "pricingVerified" to pricingVerified,
+                "licenseIncluded" to licenseIncluded,
+                "qualityScore" to qualityScore.coerceIn(0L, 100L),
+                "reviewNotes" to reviewNotes.trim().take(1500),
+                "decision" to decision.name,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     // --- SALES ORDERS (STRICT REAL VS DEMO SEPARATION) ---
 
     suspend fun recordOrder(
@@ -344,7 +471,48 @@ class CeoRepository(
         }
     }
 
-    // --- SCHEDULED TASKS ---
+    // --- AUTOMATED DIGITAL DELIVERIES ---
+
+    suspend fun createDigitalDelivery(
+        userId: String,
+        orderId: String,
+        orderNumber: String,
+        productTitle: String,
+        buyerName: String,
+        deliveryChannel: String,
+        assetPath: String,
+        status: DeliveryStatus,
+        failureReason: String?
+    ): Result<String> {
+        var docPath = "users/$userId/digital_deliveries"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = userDoc(uid).collection("digital_deliveries").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "orderId" to orderId.trim().take(128),
+                "orderNumber" to orderNumber.trim().take(64),
+                "productTitle" to productTitle.trim().take(140),
+                "buyerName" to buyerName.trim().take(120),
+                "deliveryChannel" to deliveryChannel.trim().take(60),
+                "assetPath" to assetPath.trim().take(400),
+                "status" to status.name,
+                "failureReason" to failureReason?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- SCHEDULED TASKS & JOB RUNS ---
 
     suspend fun createScheduledTask(
         userId: String,
@@ -420,6 +588,40 @@ class CeoRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordJobRun(
+        userId: String,
+        taskId: String,
+        taskTitle: String,
+        moduleType: String,
+        triggerSource: String,
+        status: JobRunStatus,
+        resultSummary: String
+    ): Result<String> {
+        var docPath = "users/$userId/job_runs"
+        return try {
+            val uid = requireUserId(userId)
+            val docRef = userDoc(uid).collection("job_runs").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "taskId" to taskId.trim().take(128),
+                "taskTitle" to taskTitle.trim().take(140),
+                "moduleType" to moduleType.trim().take(40),
+                "triggerSource" to triggerSource.trim().take(40),
+                "status" to status.name,
+                "resultSummary" to resultSummary.trim().take(1000),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
     }
@@ -556,7 +758,7 @@ class CeoRepository(
         }
     }
 
-    // --- INTEGRATION SETTINGS (NON-SECRET METADATA ONLY) ---
+    // --- INTEGRATION SETTINGS (NON-SECRET METADATA + LIVE VERIFICATION STATE) ---
 
     suspend fun saveIntegrationSettings(
         userId: String,
@@ -567,36 +769,36 @@ class CeoRepository(
             val uid = requireUserId(userId)
             val docRef = userDoc(uid).collection("integration_settings").document("config")
             val existingSnap = docRef.get().await()
+            val commonFields = mapOf(
+                "storeProvider" to settings.storeProvider,
+                "storePublicUrl" to settings.storePublicUrl.trim().take(300),
+                "paymentProvider" to settings.paymentProvider,
+                "storageProvider" to settings.storageProvider,
+                "storageBucketName" to settings.storageBucketName.trim().take(200),
+                "currency" to settings.currency,
+                "backendWebhookUrl" to settings.backendWebhookUrl.trim().take(300),
+                "schedulerTimeIst" to settings.schedulerTimeIst.trim().ifBlank { "09:00 IST" }.take(32),
+                "requireApprovalBeforePublish" to settings.requireApprovalBeforePublish,
+                "requireQaPassBeforePublish" to settings.requireQaPassBeforePublish,
+                "requireApprovalBeforeSpend" to settings.requireApprovalBeforeSpend,
+                "requireApprovalBeforeSupportSend" to settings.requireApprovalBeforeSupportSend,
+                "demoModeEnabled" to settings.demoModeEnabled,
+                "backendConnectionStatus" to settings.backendConnectionStatus,
+                "storeConnectionStatus" to settings.storeConnectionStatus,
+                "paymentConnectionStatus" to settings.paymentConnectionStatus,
+                "storageConnectionStatus" to settings.storageConnectionStatus,
+                "schedulerConnectionStatus" to settings.schedulerConnectionStatus,
+                "missingCredentials" to settings.missingCredentials.map { it.trim() }.filter { it.isNotBlank() }.take(12),
+                "lastTestSummary" to settings.lastTestSummary.trim().take(400),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
             if (existingSnap.exists()) {
-                docRef.update(
-                    mapOf(
-                        "storeProvider" to settings.storeProvider,
-                        "storePublicUrl" to settings.storePublicUrl.trim().take(300),
-                        "paymentProvider" to settings.paymentProvider,
-                        "currency" to settings.currency,
-                        "backendWebhookUrl" to settings.backendWebhookUrl.trim().take(300),
-                        "schedulerTimeIst" to settings.schedulerTimeIst.trim().ifBlank { "09:00 IST" }.take(32),
-                        "requireApprovalBeforePublish" to settings.requireApprovalBeforePublish,
-                        "requireApprovalBeforeSupportSend" to settings.requireApprovalBeforeSupportSend,
-                        "demoModeEnabled" to settings.demoModeEnabled,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                docRef.update(commonFields).await()
             } else {
                 docRef.set(
-                    mapOf(
+                    commonFields + mapOf(
                         "userId" to uid,
-                        "storeProvider" to settings.storeProvider,
-                        "storePublicUrl" to settings.storePublicUrl.trim().take(300),
-                        "paymentProvider" to settings.paymentProvider,
-                        "currency" to settings.currency,
-                        "backendWebhookUrl" to settings.backendWebhookUrl.trim().take(300),
-                        "schedulerTimeIst" to settings.schedulerTimeIst.trim().ifBlank { "09:00 IST" }.take(32),
-                        "requireApprovalBeforePublish" to settings.requireApprovalBeforePublish,
-                        "requireApprovalBeforeSupportSend" to settings.requireApprovalBeforeSupportSend,
-                        "demoModeEnabled" to settings.demoModeEnabled,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                        "createdAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             }
@@ -614,7 +816,6 @@ class CeoRepository(
     suspend fun loadDemoSandboxDataset(userId: String): Result<Unit> {
         return try {
             val uid = requireUserId(userId)
-            // Check if demo products already exist to avoid duplication
             val existingDemoProducts = userDoc(uid).collection("products")
                 .whereEqualTo("dataSource", DataSourceType.DEMO.name)
                 .get().await()
@@ -671,7 +872,6 @@ class CeoRepository(
                     seoTags = listOf("digital business ebook", "creator playbook", "passive income guide")
                 ).getOrNull().orEmpty()
 
-                // Clearly labeled DEMO orders (NEVER mixed into REAL revenue)
                 recordOrder(
                     userId = uid,
                     orderNumber = "DEMO-1001",

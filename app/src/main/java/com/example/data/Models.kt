@@ -89,7 +89,7 @@ enum class TaskCadence(val hiLabel: String, val enLabel: String) {
 }
 
 enum class StoreProvider(val label: String) {
-    NONE("Not Connected"),
+    NONE("Not Configured"),
     GUMROAD("Gumroad"),
     SHOPIFY("Shopify"),
     ETSY("Etsy"),
@@ -102,7 +102,7 @@ enum class StoreProvider(val label: String) {
 }
 
 enum class PaymentProvider(val label: String) {
-    NONE("Not Connected"),
+    NONE("Not Configured"),
     RAZORPAY("Razorpay"),
     STRIPE("Stripe"),
     LEMON_SQUEEZY("Lemon Squeezy");
@@ -110,6 +110,76 @@ enum class PaymentProvider(val label: String) {
     companion object {
         fun safeValueOf(raw: String?): PaymentProvider =
             entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class StorageProvider(val label: String) {
+    NONE("Not Configured"),
+    FIREBASE_STORAGE("Firebase Storage"),
+    CLOUDFLARE_R2("Cloudflare R2"),
+    AWS_S3("AWS S3");
+
+    companion object {
+        fun safeValueOf(raw: String?): StorageProvider =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class ConnectionStatus(val hiLabel: String, val enLabel: String) {
+    NOT_CONFIGURED("सेट नहीं", "Not Configured"),
+    CONFIGURED_UNTESTED("टेस्ट बाकी", "Untested"),
+    VERIFIED("वेरिफाइड", "Verified"),
+    TEST_FAILED("टेस्ट विफल", "Test Failed");
+
+    companion object {
+        fun safeValueOf(raw: String?): ConnectionStatus =
+            entries.firstOrNull { it.name == raw } ?: NOT_CONFIGURED
+    }
+}
+
+enum class AssetStorageStatus(val hiLabel: String, val enLabel: String) {
+    LOCAL_DRAFT_ONLY("केवल लोकल मैनिफेस्ट", "Local Manifest Only"),
+    UPLOAD_PENDING_BACKEND("बैकएंड अपलोड बाकी", "Upload Pending Backend"),
+    STORED_VERIFIED("वेरिफाइड स्टोर्ड", "Stored Verified");
+
+    companion object {
+        fun safeValueOf(raw: String?): AssetStorageStatus =
+            entries.firstOrNull { it.name == raw } ?: LOCAL_DRAFT_ONLY
+    }
+}
+
+enum class QaDecision(val hiLabel: String, val enLabel: String) {
+    PASSED("QA पास", "QA Passed"),
+    NEEDS_REVISION("सुधार आवश्यक", "Needs Revision"),
+    REJECTED("अस्वीकृत", "Rejected");
+
+    companion object {
+        fun safeValueOf(raw: String?): QaDecision =
+            entries.firstOrNull { it.name == raw } ?: NEEDS_REVISION
+    }
+}
+
+enum class DeliveryStatus(val hiLabel: String, val enLabel: String) {
+    AWAITING_BACKEND_SETUP("बैकएंड सेटअप बाकी", "Awaiting Backend Setup"),
+    QUEUED_FOR_DISPATCH("डिस्पैच कतार में", "Queued for Dispatch"),
+    DELIVERED_VERIFIED("वेरिफाइड डिलीवर", "Delivered Verified"),
+    FAILED("विफल", "Failed");
+
+    companion object {
+        fun safeValueOf(raw: String?): DeliveryStatus =
+            entries.firstOrNull { it.name == raw } ?: AWAITING_BACKEND_SETUP
+    }
+}
+
+enum class JobRunStatus(val hiLabel: String, val enLabel: String) {
+    SKIPPED_MISSING_BACKEND("बैकएंड सेट नहीं — स्किप", "Skipped (No Backend)"),
+    AWAITING_AUTHORIZATION("मंजूरी की प्रतीक्षा", "Awaiting Authorization"),
+    COMPLETED("पूर्ण", "Completed"),
+    FAILED("विफल", "Failed");
+
+    companion object {
+        fun safeValueOf(raw: String?): JobRunStatus =
+            entries.firstOrNull { it.name == raw } ?: SKIPPED_MISSING_BACKEND
     }
 }
 
@@ -128,6 +198,42 @@ data class DigitalProduct(
     val dataSource: String = DataSourceType.REAL.name,
     val seoTags: List<String> = emptyList(),
     val externalUrl: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FileAsset(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val productId: String = "",
+    val productTitle: String = "",
+    val fileName: String = "",
+    val mimeType: String = "application/zip",
+    val fileSizeKb: Long = 0L,
+    val storageProvider: String = StorageProvider.NONE.name,
+    val storagePath: String = "",
+    val sha256Checksum: String = "",
+    val status: String = AssetStorageStatus.LOCAL_DRAFT_ONLY.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class QualityReview(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val productId: String = "",
+    val productTitle: String = "",
+    val originalityChecked: Boolean = false,
+    val filesCompleteChecked: Boolean = false,
+    val pricingVerified: Boolean = false,
+    val licenseIncluded: Boolean = false,
+    val qualityScore: Long = 0L,
+    val reviewNotes: String = "",
+    val decision: String = QaDecision.NEEDS_REVISION.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -154,6 +260,23 @@ data class SalesOrder(
 
 @Keep
 @IgnoreExtraProperties
+data class DigitalDelivery(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val orderId: String = "",
+    val orderNumber: String = "",
+    val productTitle: String = "",
+    val buyerName: String = "",
+    val deliveryChannel: String = "UNCONFIGURED",
+    val assetPath: String = "",
+    val status: String = DeliveryStatus.AWAITING_BACKEND_SETUP.name,
+    val failureReason: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class ScheduledTask(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -167,6 +290,20 @@ data class ScheduledTask(
     val lastRunNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class JobRunRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val taskId: String = "",
+    val taskTitle: String = "",
+    val moduleType: String = "AUTOMATION",
+    val triggerSource: String = "MANUAL_APP",
+    val status: String = JobRunStatus.SKIPPED_MISSING_BACKEND.name,
+    val resultSummary: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 @Keep
@@ -221,12 +358,23 @@ data class IntegrationSettings(
     val storeProvider: String = StoreProvider.NONE.name,
     val storePublicUrl: String = "",
     val paymentProvider: String = PaymentProvider.NONE.name,
+    val storageProvider: String = StorageProvider.NONE.name,
+    val storageBucketName: String = "",
     val currency: String = "INR",
     val backendWebhookUrl: String = "",
     val schedulerTimeIst: String = "09:00 IST",
     val requireApprovalBeforePublish: Boolean = true,
+    val requireQaPassBeforePublish: Boolean = true,
+    val requireApprovalBeforeSpend: Boolean = true,
     val requireApprovalBeforeSupportSend: Boolean = true,
     val demoModeEnabled: Boolean = false,
+    val backendConnectionStatus: String = ConnectionStatus.NOT_CONFIGURED.name,
+    val storeConnectionStatus: String = ConnectionStatus.NOT_CONFIGURED.name,
+    val paymentConnectionStatus: String = ConnectionStatus.NOT_CONFIGURED.name,
+    val storageConnectionStatus: String = ConnectionStatus.NOT_CONFIGURED.name,
+    val schedulerConnectionStatus: String = ConnectionStatus.NOT_CONFIGURED.name,
+    val missingCredentials: List<String> = emptyList(),
+    val lastTestSummary: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -258,6 +406,13 @@ data class StoreOptimizationResult(
     val suggestedPriceInr: Double,
     val seoTags: List<String>,
     val storeReadinessChecklist: List<String>
+)
+
+data class QualityAuditResult(
+    val qualityScore: Int,
+    val originalityVerdict: String,
+    val missingItems: List<String>,
+    val recommendation: String
 )
 
 data class MarketingCampaignResult(

@@ -365,6 +365,106 @@ test("ScheduledTasks, ActivityLogs, DailyReports, and IntegrationSettings CRUD &
   );
   await assertFails(repRef.update({ realRevenueInr: 999999 }));
 
+  // FileAsset
+  const assetRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("file_assets")
+    .doc("asset_1");
+  await assertSucceeds(
+    assetRef.set({
+      userId: ALICE_UID,
+      productId: "prod_1",
+      productTitle: "Cute Red Panda Sticker Pack",
+      fileName: "red-panda-stickers-v1.zip",
+      mimeType: "application/zip",
+      fileSizeKb: 4200,
+      storageProvider: "FIREBASE_STORAGE",
+      storagePath: "my-bucket/users/alice/red-panda-stickers-v1.zip",
+      sha256Checksum: "pending-server-hash",
+      status: "LOCAL_DRAFT_ONLY",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // QualityReview (immutable update)
+  const qaRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("quality_reviews")
+    .doc("qa_1");
+  await assertSucceeds(
+    qaRef.set({
+      userId: ALICE_UID,
+      productId: "prod_1",
+      productTitle: "Cute Red Panda Sticker Pack",
+      originalityChecked: true,
+      filesCompleteChecked: true,
+      pricingVerified: true,
+      licenseIncluded: true,
+      qualityScore: 92,
+      reviewNotes: "Original art and license verified.",
+      decision: "PASSED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(qaRef.update({ qualityScore: 100 }));
+
+  // DigitalDelivery (terminal DELIVERED_VERIFIED lock)
+  const delRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("digital_deliveries")
+    .doc("del_1");
+  await assertSucceeds(
+    delRef.set({
+      userId: ALICE_UID,
+      orderId: "ord_1",
+      orderNumber: "ORD-2026-01",
+      productTitle: "Cute Red Panda Sticker Pack",
+      buyerName: "Aarav Verma",
+      deliveryChannel: "BACKEND_SIGNED_LINK",
+      assetPath: "my-bucket/users/alice/red-panda-stickers-v1.zip",
+      status: "QUEUED_FOR_DISPATCH",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    delRef.update({
+      status: "DELIVERED_VERIFIED",
+      updatedAt: pastDate(1500),
+    })
+  );
+  await assertFails(
+    delRef.update({
+      status: "FAILED",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // JobRunRecord (immutable update)
+  const jobRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("job_runs")
+    .doc("run_1");
+  await assertSucceeds(
+    jobRef.set({
+      userId: ALICE_UID,
+      taskId: "task_1",
+      taskTitle: "Daily Niche Research",
+      moduleType: "RESEARCH",
+      triggerSource: "MANUAL_APP",
+      status: "SKIPPED_MISSING_BACKEND",
+      resultSummary: "Backend scheduler not verified yet.",
+      createdAt: created,
+    })
+  );
+  await assertFails(jobRef.update({ status: "COMPLETED" }));
+
   // IntegrationSettings (only docId 'config', delete denied)
   const cfgRef = aliceDb
     .collection("users")
@@ -377,12 +477,23 @@ test("ScheduledTasks, ActivityLogs, DailyReports, and IntegrationSettings CRUD &
       storeProvider: "GUMROAD",
       storePublicUrl: "https://aidigitalceo.gumroad.com",
       paymentProvider: "RAZORPAY",
+      storageProvider: "FIREBASE_STORAGE",
+      storageBucketName: "my-digital-products",
       currency: "INR",
-      backendWebhookUrl: "https://api.example.com/ceo-webhook",
+      backendWebhookUrl: "https://api.example.com",
       schedulerTimeIst: "09:00 IST",
       requireApprovalBeforePublish: true,
+      requireQaPassBeforePublish: true,
+      requireApprovalBeforeSpend: true,
       requireApprovalBeforeSupportSend: true,
       demoModeEnabled: false,
+      backendConnectionStatus: "CONFIGURED_UNTESTED",
+      storeConnectionStatus: "CONFIGURED_UNTESTED",
+      paymentConnectionStatus: "CONFIGURED_UNTESTED",
+      storageConnectionStatus: "CONFIGURED_UNTESTED",
+      schedulerConnectionStatus: "CONFIGURED_UNTESTED",
+      missingCredentials: ["GUMROAD_ACCESS_TOKEN (server .env)"],
+      lastTestSummary: "Awaiting live connection test.",
       createdAt: created,
       updatedAt: created,
     })

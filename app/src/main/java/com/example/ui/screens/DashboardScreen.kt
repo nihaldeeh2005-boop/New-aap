@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ApprovalStatus
+import com.example.data.ConnectionStatus
 import com.example.data.DataSourceType
 import com.example.i18n.AppLanguage
 import com.example.i18n.tr
@@ -56,6 +57,8 @@ import com.example.ui.components.ObsidianCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatInr
+import com.example.ui.theme.AlertRose
+import com.example.ui.theme.AlertRoseBg
 import com.example.ui.theme.AmethystCardElevated
 import com.example.ui.theme.AmethystOutline
 import com.example.ui.theme.DeepRoyalViolet
@@ -99,6 +102,7 @@ fun DashboardScreen(
     snapshot: DashboardSnapshot,
     language: AppLanguage,
     onNavigateToModule: (ModuleTarget) -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleDemoMode: (Boolean) -> Unit,
     onGenerateDailyReport: () -> Unit,
     reportGenerating: Boolean
@@ -259,6 +263,24 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         MetricValueText(
+                            value = formatInr(real.verifiedPayoutsInr),
+                            label = tr(language, "वेरिफाइड पेआउट", "Verified Payouts"),
+                            accent = VerifiedEmerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MetricValueText(
+                            value = formatInr(real.pendingSettlementInr),
+                            label = tr(language, "सेटलमेंट बाकी", "Pending Settlement"),
+                            accent = InfoCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MetricValueText(
                             value = "${real.paidOrDeliveredOrders}",
                             label = tr(language, "वेरिफाइड ऑर्डर", "Verified Orders"),
                             accent = LuminousLavender,
@@ -282,11 +304,84 @@ fun DashboardScreen(
                         Text(
                             text = tr(
                                 language,
-                                "अभी तक कोई रियल ऑर्डर रिकॉर्ड नहीं हुआ है — रेवेन्यू ईमानदारी से ₹0 दिखाया जा रहा है। असली सेल दर्ज करने के लिए सेल्स ट्रैकर खोलें।",
-                                "No verified real orders recorded yet — revenue stays honestly at ₹0. Open Sales Tracker to log verified orders."
+                                "अभी तक कोई रियल ऑर्डर रिकॉर्ड नहीं हुआ है — रेवेन्यू और पेआउट ईमानदारी से ₹0 दिखाए जा रहे हैं।",
+                                "No verified real orders recorded yet — revenue & payouts stay honestly at ₹0."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = LuminousLavender
+                        )
+                    }
+                }
+            }
+        }
+
+        // Production Setup Readiness Card (Honest Live Verification Status)
+        item {
+            val s = snapshot.settings
+            val statusPairs = listOf(
+                tr(language, "बैकएंड सर्वर", "Backend Server") to ConnectionStatus.safeValueOf(s.backendConnectionStatus),
+                tr(language, "स्टोर (${s.storeProvider})", "Store (${s.storeProvider})") to ConnectionStatus.safeValueOf(s.storeConnectionStatus),
+                tr(language, "पेमेंट (${s.paymentProvider})", "Payment (${s.paymentProvider})") to ConnectionStatus.safeValueOf(s.paymentConnectionStatus),
+                tr(language, "फाइल स्टोरेज", "File Storage") to ConnectionStatus.safeValueOf(s.storageConnectionStatus),
+                tr(language, "डेली शेड्यूलर", "Daily Scheduler") to ConnectionStatus.safeValueOf(s.schedulerConnectionStatus)
+            )
+            val missingCount = s.missingCredentials.size
+            ObsidianCard(
+                elevated = true,
+                accentBorder = if (missingCount == 0 && statusPairs.all { it.second == ConnectionStatus.VERIFIED }) {
+                    VerifiedEmerald.copy(alpha = 0.55f)
+                } else {
+                    DemoAmber.copy(alpha = 0.55f)
+                },
+                onClick = onOpenSettings
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr(language, "प्रोडक्शन सेटअप स्थिति", "Production Setup Readiness"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = tr(
+                                language,
+                                "Auth + Firestore + AI सक्रिय • बाहरी इंटीग्रेशन तभी वेरिफाइड दिखते हैं जब लाइव टेस्ट पास हो",
+                                "Auth + Firestore + AI LIVE • External modules show Verified only after a real test"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    StatusPill(
+                        text = if (missingCount > 0) "$missingCount ${tr(language, "कमी", "Missing")}" else tr(language, "सेटअप देखें", "Check Setup"),
+                        textColor = if (missingCount > 0) AlertRose else InfoCyan,
+                        containerColor = if (missingCount > 0) AlertRoseBg else InfoCyanBg
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                statusPairs.forEach { (label, st) ->
+                    val (c, bg) = when (st) {
+                        ConnectionStatus.VERIFIED -> VerifiedEmerald to VerifiedEmeraldBg
+                        ConnectionStatus.CONFIGURED_UNTESTED -> InfoCyan to InfoCyanBg
+                        ConnectionStatus.TEST_FAILED -> AlertRose to AlertRoseBg
+                        ConnectionStatus.NOT_CONFIGURED -> DemoAmber to DemoAmberBg
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        StatusPill(
+                            text = if (language == AppLanguage.HINDI) st.hiLabel else st.enLabel,
+                            textColor = c,
+                            containerColor = bg
                         )
                     }
                 }
